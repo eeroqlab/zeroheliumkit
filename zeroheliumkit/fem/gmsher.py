@@ -941,7 +941,7 @@ class GMSHmaker():
 
         hmin = 0.4
         hmax = 6.0
-        hbulk = 6.0
+        hbulk = 5.0
         print("here0")
         # Pass 1: bootstrap surface mesh from Box/Distance fields
         minimum = gmsh.model.mesh.field.add("Min")
