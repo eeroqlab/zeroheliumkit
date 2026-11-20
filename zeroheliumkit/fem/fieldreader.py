@@ -604,19 +604,26 @@ class FieldAnalyzer():
             np.ndarray: The gradient of the potential data.
         """
         assert grad_axis in ["x", "y"], "grad_axis must be either 'x' or 'y'"
+        
+        if grad_axis == "x":
+            grad = np.gradient(self.potential, self.couplings.x, axis=1)
+        elif grad_axis == "y":
+            grad = np.gradient(self.potential, self.couplings.y, axis=0)
+
         if slice is None:
-            if grad_axis == "x":
-                return np.gradient(self.potential, self.couplings.x, axis=1)
-            elif grad_axis == "y":
-                return np.gradient(self.potential, self.couplings.y, axis=0)
+            return grad
         else:
-            data = self.get_data(slice)
-            if grad_axis == "x":
-                return np.gradient(data, self.couplings.x)
-            elif grad_axis == "y":
-                return np.gradient(data, self.couplings.y)
+            assert len(slice) == 2, "slice must be a tuple of length 2"
+            assert slice[0] in ["x", "y"], "slice[0] must be either 'x' or 'y'"
+            assert isinstance(slice[1], (int, float)), "slice[1] must be a number"
+            if slice[0] == "x":
+                idx = find_nearest(self.couplings.y, slice[1])
+                return grad[idx, :]
+            elif slice[0] == "y":
+                idx = find_nearest(self.couplings.x, slice[1])
+                return grad[:, idx]
             else:
-                raise ValueError("Invalid grad_axis. Must be either 'x' or 'y'.")
+                raise ValueError("Invalid slice[0]. Must be either 'x' or 'y'.")
 
 
     def plot2D_data(self, ax=None, num_levels: int=17, zero_line :float | int=None, **kwargs):
