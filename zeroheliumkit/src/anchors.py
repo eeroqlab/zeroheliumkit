@@ -1400,7 +1400,7 @@ class Layer():
         if show_idx:
             plot_polygon_idx(self.polygons, ax=ax, color=self.color[0])
         if self.color[1] != 1:
-            plot_line(self.polygons.boundary, ax=ax, color=BLACK, add_points=False, lw=1.5)
+            plot_line(self.polygons.boundary, ax=ax, color=edgecolor, add_points=False, lw=1.5)
         if show_line_idx:
             plot_line_idx_in_polygon(self.polygons, ax=ax, color=self.color[0])
         if not show_grid:
