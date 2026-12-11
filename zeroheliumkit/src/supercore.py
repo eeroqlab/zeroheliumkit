@@ -18,7 +18,7 @@ from shapely import LineString, Point, Polygon, MultiLineString, MultiPolygon, G
 
 from .anchors import Anchor, MultiAnchor, Skeletone, Layer
 from .core import Structure, Entity
-from .geometries import ArcLine
+from .geometries import ArcLine, Taper
 from .plotting import ColorHandler
 from .utils import (fmodnew, flatten_lines, to_geometry_list, round_corner, buffer_line_with_variable_width)
 from .functions import get_normals_along_line
@@ -454,7 +454,7 @@ class ContinuousLineBuilder():
 
     __slots__ = ("routing", "layers", "objs_along",
                  "absolute_angle", "skeletone", "anchors",
-                 "starting_coords", "structure")
+                 "starting_coords", "structure", "master_skeletone")
 
     def __init__(self,
                  routing: RoutingConfig=None,
@@ -468,6 +468,7 @@ class ContinuousLineBuilder():
         """The configuration for adding objects along the skeleton line."""
         self.absolute_angle = 0
         """The current absolute angle of the line being built."""
+        self.master_skeletone = Skeletone()
 
 
     def __repr__(self):
@@ -569,7 +570,10 @@ class ContinuousLineBuilder():
         Returns:
             ContinuousLineBuilder: The instance of the ContinuousLineBuilder with the updated anchor.
         """
-        _, end_p = self.skeletone.boundary
+        if self.skeletone.lines.is_empty:
+            end_p = self.starting_coords
+        else:
+            _, end_p = self.skeletone.boundary
         if type == "absolute":
             angle = angle
         elif type == "relative":
@@ -690,6 +694,10 @@ class ContinuousLineBuilder():
         for k,v in kwargs.items():
             setattr(self.objs_along, k, v)
 
+        # if not self.master_skeletone.lines.is_empty:
+        self.master_skeletone.add(self.skeletone.lines)
+        self.skeletone = self.master_skeletone
+
         num = int(self.skeletone.length / self.objs_along.spacing) + 1
 
         p1, p2 = self.skeletone.boundary
@@ -757,6 +765,39 @@ class ContinuousLineBuilder():
         self.structure.append(s)
 
 
-    def taper(self, length: float|int, layers: dict):
-        # TODO: Implement tapering
-        pass
+    def taper(self, length: float|int, layers: dict) -> 'ContinuousLineBuilder':
+        """
+        Adds tapered structure with a given 'layers' config. After this step the 'layers' attribute is updated.
+
+        Args:
+            length (float|int): Taper length.
+            layers (dict): new layers config, should have the same keys as in original one. 
+
+        Returns:
+            ContinuousLineBuilder: The instance of the ContinuousLineBuilder with the updated structure.
+        """
+        self.build_layers(cap_style="flat")
+
+        _, p2 = self.skeletone.boundary
+        self.structure.anchors.add(Anchor(p2, self.absolute_angle, "m1"))
+
+        taper_layers = {}
+        for k,v in self.layers.items():
+            taper_layers[k] = (v, layers.get(k))
+
+        tp = Taper(length=length, layers=taper_layers, alabel=("tp1", "tp2"))
+        
+        self.structure.append(tp, anchoring=("m1", "tp1"), direction_snap=True, remove_anchor=True)
+        self.master_skeletone.add(self.skeletone.lines)
+        self.master_skeletone.add(self.structure.skeletone.lines)
+        self.structure.skeletone.remove()
+        
+
+        self.skeletone = Skeletone()
+        """The Skeletone object representing the skeleton line."""
+        self.starting_coords = self.structure.anchors["tp2"].coords
+        self.layers = layers
+
+        self.structure.anchors.remove()
+
+        return self

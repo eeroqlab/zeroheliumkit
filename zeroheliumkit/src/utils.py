@@ -140,7 +140,8 @@ def append_line(line1: LineString,
     else:
         if chaining:
             end_point = line1.boundary.geoms[-1]
-            line2 = affinity.translate(line2, xoff = end_point.x, yoff = end_point.y)
+            point_to_be_moved = line2.boundary.geoms[0]
+            line2 = affinity.translate(line2, xoff = end_point.x - point_to_be_moved.x, yoff = end_point.y - point_to_be_moved.y)
             line3 = flatten_lines(line1, line2)
         else:
             line3 = unary_union([line1, line2])
