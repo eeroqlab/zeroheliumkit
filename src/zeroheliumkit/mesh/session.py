@@ -1,5 +1,5 @@
 """
-gmsh_session.py
+session.py
 
 One gmsh session per process, reused by every mesh build.
 

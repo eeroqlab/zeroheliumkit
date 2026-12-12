@@ -26,6 +26,18 @@ Changes
             - `import zeroheliumkit` no longer imports the fem modules; zeroheliumkit.GMSHmaker etc.
               still work (loaded on first use), and a missing extra gives an install hint
             - removed setup.py, requirements.txt and the built wheels in dist/
+- package restructure (src layout, src/zeroheliumkit/); class and function names are unchanged:
+    zeroheliumkit.src                 -> zeroheliumkit.design
+    zeroheliumkit.helpers             -> zeroheliumkit.physics
+    zeroheliumkit.fem.gmsher          -> zeroheliumkit.mesh.builder
+    zeroheliumkit.fem.gmsh_session    -> zeroheliumkit.mesh.session
+    zeroheliumkit.fem.freefemer       -> zeroheliumkit.freefem.freefemer
+    zeroheliumkit.fem.fieldreader     -> zeroheliumkit.freefem.fieldreader
+    zeroheliumkit.fem.heliumsurface   -> zeroheliumkit.freefem.heliumsurface
+    zeroheliumkit.fem.palacer         -> zeroheliumkit.palace.palacer
+    >>> from zeroheliumkit.mesh import GMSHmaker
+    >>> from zeroheliumkit.freefem import FreeFEM, ExtractConfig
+  after updating, reinstall the editable package once: pip install -e .
 
 0.6.1
 ----------------

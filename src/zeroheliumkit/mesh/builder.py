@@ -17,8 +17,8 @@ from dataclasses import dataclass, field, asdict
 from tabulate import tabulate
 from pathlib import Path
 
-from zeroheliumkit.src import Layer
-from .gmsh_session import start_gmsh_session, end_gmsh_session
+from ..design import Layer
+from .session import start_gmsh_session, end_gmsh_session
 
 EPS = 1e-6
 

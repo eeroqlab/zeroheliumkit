@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 import yaml
 
-from zeroheliumkit.fem.freefemer import (EDPpreparer, FreeFEM, FreeFEMrunner, FreeFemError,
+from zeroheliumkit.freefem.freefemer import (EDPpreparer, FreeFEM, FreeFEMrunner, FreeFemError,
                                          available_cores, freefem_relpath, run_edp)
 
 

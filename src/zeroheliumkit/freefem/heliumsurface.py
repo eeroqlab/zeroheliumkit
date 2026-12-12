@@ -10,9 +10,9 @@ from pathlib import Path
 from platform import system
 
 
-from zeroheliumkit import Structure, Entity
-from zeroheliumkit.helpers.constants import alpha, rho, g
-from .gmsh_session import start_gmsh_session, end_gmsh_session
+from ..design import Structure, Entity
+from ..physics.constants import alpha, rho, g
+from ..mesh.session import start_gmsh_session, end_gmsh_session
 
 def flatten(l):
     return [item for sublist in l for item in sublist]
@@ -322,7 +322,7 @@ class GMSHmaker2D():
     def finalize(self):
         """
         Releases the GMSH models built by this object. gmsh itself stays initialized
-        (see gmsh_session.py: MPI builds of gmsh cannot be re-initialized after finalize).
+        (see zeroheliumkit/mesh/session.py: MPI builds of gmsh cannot be re-initialized after finalize).
         This method should be called after all mesh generation and processing
         tasks are complete to properly clean up the GMSH environment.
         """

@@ -49,7 +49,7 @@ from matplotlib.ticker import MaxNLocator
 from dataclasses import dataclass
 from shapely import Polygon, Point
 from pathlib import Path
-from ..src.settings import GRAY
+from ..design.settings import GRAY
 
 
 @dataclass(slots=True)

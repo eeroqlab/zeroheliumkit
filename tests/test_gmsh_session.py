@@ -6,17 +6,17 @@ from pathlib import Path
 
 import gmsh
 
-from zeroheliumkit.fem import gmsh_session
-from zeroheliumkit.fem.gmsh_session import MANAGED_OPTIONS, end_gmsh_session, start_gmsh_session
+import zeroheliumkit
+from zeroheliumkit.mesh.session import MANAGED_OPTIONS, end_gmsh_session, start_gmsh_session
 
-FEM_DIR = Path(gmsh_session.__file__).parent
+PKG_DIR = Path(zeroheliumkit.__file__).parent
 
 
 def test_managed_options_cover_every_option_zhk_sets():
     pattern = re.compile(r'gmsh\.option\.setNumber\(\s*"([^"]+)"')
     used = set()
-    for module in ["gmsher.py", "heliumsurface.py"]:
-        used |= set(pattern.findall((FEM_DIR / module).read_text()))
+    for module in ["mesh/builder.py", "freefem/heliumsurface.py"]:
+        used |= set(pattern.findall((PKG_DIR / module).read_text()))
     assert used - set(MANAGED_OPTIONS) == set()
 
 
@@ -38,7 +38,7 @@ REPEATED_BUILD = textwrap.dedent("""
     import sys
     from pathlib import Path
     from shapely import box
-    from zeroheliumkit.fem import GMSHmaker, ExtrudeSettings, PECSettings
+    from zeroheliumkit.mesh import GMSHmaker, ExtrudeSettings, PECSettings
 
     wafer, trap = box(-10, -10, 10, 10), box(-3, -3, 3, 3)
     for run in ["a", "b"]:

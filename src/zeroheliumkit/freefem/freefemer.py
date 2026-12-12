@@ -21,8 +21,8 @@ from dataclasses import dataclass, asdict
 from typing import List, Optional
 from IPython.display import display
 
-from ..src.errors import *
-from ..helpers.constants import rho, g, alpha
+from ..design.errors import *
+from ..physics.constants import rho, g, alpha
 
 
 axis_ordering = {'xy':   'ax1,ax2,ax3',
