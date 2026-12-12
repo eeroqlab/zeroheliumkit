@@ -18,6 +18,7 @@ from tabulate import tabulate
 from pathlib import Path
 
 from zeroheliumkit.src import Layer
+from .gmsh_session import start_gmsh_session, end_gmsh_session
 
 EPS = 1e-6
 
@@ -311,7 +312,7 @@ class GMSHmaker():
         Raises:
             e: Exception raised during mesh creation.
         """
-        gmsh.initialize()
+        start_gmsh_session()
         gmsh.model.add("DFG 3D")
 
         if not self.debug_mode:
@@ -340,7 +341,7 @@ class GMSHmaker():
             print(f'Error during gmsh mesh creation: {e}')
             raise e
         finally:
-            gmsh.finalize()
+            end_gmsh_session()
 
 
     def build_gmsh_points(self, coordinates: list[tuple[float, float, float]], meshSize: float=0.0) -> list[int]:
@@ -920,6 +921,10 @@ class GMSHmaker():
 
 
     def setup_mesh_fields(self):
+        # TODO: rework mesh adaptation on a newer gmsh that does not need p4est. With the
+        # current MPI/p4est build, AutomaticMeshSizeField finalizes MPI after its first use, so
+        # a second meshing in the same process aborts it. Also make the field optional and drop
+        # the hardcoded hmin/hmax/hbulk and debug prints below.
         """
         Build and set the background mesh field.
 

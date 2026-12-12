@@ -1,6 +1,24 @@
 Changes
 =======
 
+0.6.2
+----------------
+- freefemer.py - .edp scripts use paths relative to the run folder (savedir), FreeFEM runs with
+                 the run folder as its working directory: results no longer depend on the
+                 notebook's cwd, and run folders can be moved
+               - new blocking FreeFEM.run_sync() for scripts / SLURM jobs; `await FreeFEM.run()` unchanged
+               - failed or timed-out scripts raise FreeFemError with the log path and its last lines
+                 (all scripts finish first, then every failure is reported); no results are gathered then
+               - logs/ff_<electrode>.log now hold raw FreeFEM output (no timestamp prefix)
+               - removed global logging.shutdown() and per-script loggers
+               - core limit follows the SLURM allocation (SLURM_CPUS_PER_TASK) or CPU affinity
+               - bug fixes: crash on empty FreeFEM output, crash on missing convergence logs,
+                 "Control Electrodes" built from capacitance results
+- gmsh_session.py - new: gmsh is initialized once per process and reset between builds instead of
+                    gmsh.finalize(); fixes abort on the 2nd GMSHmaker/GMSHmaker2D call with MPI builds of gmsh
+                  - known issue: with p4est builds, meshing with AutomaticMeshSizeField still works once per process
+- added pytest test suite (tests/), run with `python -m pytest`
+
 0.6.1
 ----------------
 - adding native interface with gdstk package

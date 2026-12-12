@@ -1,6 +1,7 @@
 # Other files and folders
 .settings/
 .vscode/
+.pdm-build/
 *egg-info/
 build/
 dev/

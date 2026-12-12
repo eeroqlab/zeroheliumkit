@@ -11,13 +11,12 @@ import asyncio
 import psutil
 import shutil
 import subprocess
-import logging
 import polars as pl
 import numpy as np
 import ipywidgets as widgets
 
 from pathlib import Path
-from platform import system
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, asdict
 from typing import List, Optional
 from IPython.display import display
@@ -75,24 +74,23 @@ def get_dict_by_name(items: list[dict], name: str) -> dict | None:
     return next((item for item in items if item.get("name") == name), None)
 
 
-def format_freefem_path(*parts: str) -> str:
+def freefem_relpath(path: str | Path, workdir: str | Path) -> str:
     """
-    Join path components using OS-correct separators, while ensuring FreeFEM-compatible escaping on Windows.
+    Path of ``path`` relative to ``workdir``, written with forward slashes.
+
+    FreeFEM scripts are run with ``workdir`` as their current directory, so every path written
+    into a script is relative to it. The run folder can then be moved or reached through a
+    symlink and its scripts still find their files. Forward slashes work on every platform and
+    need no escaping inside FreeFEM string literals.
 
     Args:
-        *parts (str): Components of the path.
+        path (str | Path): The file to reference from a script.
+        workdir (str | Path): The run folder the script is executed in.
 
     Returns:
-        str: A fully joined, platform-correct path.
+        str: The relative path, e.g. ``"geo/device.msh"``.
     """
-    platform = system()
-    # Use os.path.join to get a correct native path
-    path = os.path.join(*parts)
-
-    # FreeFEM requires escaped backslashes on Windows for string literals
-    if platform == "Windows":
-        path = path.replace("\\", "\\\\")  # escape backslashes for FreeFEM
-    return path
+    return Path(os.path.relpath(Path(path).resolve(), Path(workdir).resolve())).as_posix()
 
 
 class FreeFemError(Exception):
@@ -266,54 +264,6 @@ def detect_freefem() -> Optional[str]:
 
 
 
-def get_edp_logger(edp_file: str) -> logging.Logger:
-    """
-    Create or return a logger dedicated to a specific EDP file.
-    Thread-safe and can be called multiple times.
-    """
-
-    file_path =  Path(edp_file)
-    log_dir = file_path.parent.parent / Path("logs")
-    log_dir.mkdir(parents=True, exist_ok=True)
-
-    logger_name = f"freefem.{file_path.stem}"
-    logger = logging.getLogger(logger_name)
-
-    # Avoid adding handlers twice
-    if logger.handlers:
-        for h in logger.handlers:
-            h.close()
-        logger.handlers.clear()
-
-    logger.setLevel(logging.DEBUG)
-
-    # Log file path
-    log_path = log_dir / f"{file_path.stem}.log"
-
-    # Rotating file handler (2MB per file, keep 3 backups)
-    file_handler = logging.FileHandler(log_path, mode="w", encoding="utf-8")
-    file_handler.setLevel(logging.DEBUG)
-    file_handler.setFormatter(logging.Formatter(
-        "%(asctime)s | %(levelname)s | %(message)s"
-    ))
-
-    # Console handler (INFO-level)
-    # console_handler = logging.StreamHandler()
-    # console_handler.setLevel(logging.INFO)
-    # console_handler.setFormatter(logging.Formatter(
-    #     f"[{edp_file}] %(levelname)s: %(message)s"
-    # ))
-
-    logger.addHandler(file_handler)
-    # logger.addHandler(console_handler)
-
-    logger.propagate = False  # keep logs separate
-
-    return logger
-
-
-
-
 class EDPpreparer():
     """
     Class for creating and running FreeFEM scripts.
@@ -327,8 +277,9 @@ class EDPpreparer():
         with open(config_file, 'r') as file:
             self.config = yaml.safe_load(file)
 
-        self.savedir = Path(self.config["savedir"]) / Path("edp")
-        self.savedir.mkdir(exist_ok=True)
+        self.workdir = Path(self.config["savedir"])
+        self.savedir = self.workdir / "edp"
+        self.savedir.mkdir(parents=True, exist_ok=True)
 
         self.physicalVols = self.config.get('physicalVolumes')
         self.physicalSurfs = self.config.get('physicalSurfaces')
@@ -367,7 +318,7 @@ class EDPpreparer():
         """
         for electrode in self.physicalSurfs.keys():
             code = self.make_edp_content(electrode)
-            path = format_freefem_path(str(self.savedir), "ff_" + electrode + ".edp")
+            path = str(self.savedir / f"ff_{electrode}.edp")
             self.edp_files.append(path)
             with open(path, 'w') as file:
                 file.write(code)
@@ -425,10 +376,10 @@ class EDPpreparer():
             code += f"ofstream {name}"
             name += f"_{electrode_name}"
 
-            path = format_freefem_path(str(self.savedir), name + ".npy")
-            self.result_files[econfig['name']].append((electrode_name, path))
-            
-            code += f"""("{path}", binary);\n"""
+            path = self.savedir / f"{name}.npy"
+            self.result_files[econfig['name']].append((electrode_name, str(path)))
+
+            code += f"""("{freefem_relpath(path, self.workdir)}", binary);\n"""
         
         return code
 
@@ -446,13 +397,7 @@ class EDPpreparer():
         code += """load "mshmet"\n"""
         code += """load "tetgen"\n"""
         code += "\n"
-        # path = format_freefem_path(str(self.savedir), self.config["meshfile"])
-        path = Path(self.config["meshfile"])
-        if sys.platform.startswith("win"):
-            path = str(path).replace("\\", "\\\\")
-        else:
-            path = str(path)
-
+        path = freefem_relpath(self.config["meshfile"], self.workdir)
         code += f"""mesh3 Th = gmshload3("{path}");\n"""
         code += 'cout << "=== Initial mesh: " << Th.nv << " vertices, " << Th.nt << " tetrahedra ===" << endl;\n'
         return code
@@ -670,12 +615,11 @@ class EDPpreparer():
         """
 
         sp4, sp42 = ' ' * 4, ' ' * 42
-        path = format_freefem_path(str(self.savedir), 'cm_' + electrode_name + ".txt")
-        self.result_files["cm"].append((electrode_name, path))
+        path = self.savedir / f"cm_{electrode_name}.txt"
+        self.result_files["cm"].append((electrode_name, str(path)))
 
-
-        code = headerFrame("START / Calculate Capacitance Matrix")        
-        code += f"""ofstream cmextract("{path}");\n"""
+        code = headerFrame("START / Calculate Capacitance Matrix")
+        code += f"""ofstream cmextract("{freefem_relpath(path, self.workdir)}");\n"""
         code += "\n"
         code += "for(int i = 0; i < numV; i++){\n"
         code += sp4 + f"real charge = int2d(Th,electrodeid[i])((dielectric(x + eps*N.x, y + eps*N.y, z + eps*N.z) * field(u, x + eps*N.x, y + eps*N.y, z + eps*N.z)' * norm\n"
@@ -805,8 +749,7 @@ class EDPpreparer():
         code += 'cout << "===================================" << endl;\n\n'
 
         if adaptation_config.save_mesh:
-            savedir = self.config.get('savedir', 'dump')
-            mesh_path = format_freefem_path(savedir, 'geo', f'{electrode_name}_adapted.mesh')
+            mesh_path = freefem_relpath(self.workdir / "geo" / f"{electrode_name}_adapted.mesh", self.workdir)
             code += f'savemesh(Th, "{mesh_path}");\n'
             code += f'cout << "Saved adapted mesh to {mesh_path}" << endl;\n'
 
@@ -817,134 +760,107 @@ class EDPpreparer():
 # FreeFEM Runner
 # ============================================================
 
+def available_cores() -> int:
+    """
+    Number of CPU cores this process may use.
+
+    Uses the SLURM allocation (``SLURM_CPUS_PER_TASK``) when running under SLURM, then the
+    process CPU affinity where the OS provides it (Linux), and otherwise the machine's
+    physical core count.
+    """
+    slurm = os.environ.get("SLURM_CPUS_PER_TASK")
+    if slurm:
+        return int(slurm)
+    if hasattr(os, "sched_getaffinity"):
+        return len(os.sched_getaffinity(0))
+    return psutil.cpu_count(logical=False) or os.cpu_count() or 1
+
+
+def _log_tail(log_path: Path, n: int = 20) -> str:
+    """Last ``n`` lines of a log file, or an empty string if it does not exist."""
+    try:
+        lines = Path(log_path).read_text(encoding="utf-8", errors="replace").splitlines()
+    except FileNotFoundError:
+        return ""
+    return "\n".join(lines[-n:])
+
+
+def run_edp(
+        edp_file: str | Path,
+        exe: str,
+        workdir: str | Path,
+        log_path: str | Path,
+        timeout: Optional[float] = None,
+        retry: int = 0
+    ) -> None:
+    """
+    Runs one FreeFEM script and streams its output to a log file.
+
+    The script runs with ``workdir`` as its current directory, so the relative paths written
+    into it resolve inside the run folder. The calling process's current directory is not
+    changed.
+
+    Args:
+        edp_file (str | Path): The FreeFEM script to run.
+        exe (str): Full path to the FreeFem++ executable.
+        workdir (str | Path): The run folder; the script's current directory.
+        log_path (str | Path): File that receives FreeFEM's stdout and stderr (overwritten).
+        timeout (float, optional): Seconds before the run is stopped. Default is no limit.
+        retry (int): How many times to rerun the script after a timeout. Default is 0.
+
+    Raises:
+        FreeFemError: on timeout, a non-zero exit code, or output that does not end with
+            FreeFEM's ``Ok: Normal End``. The message includes the log path and its last lines.
+    """
+    log_path = Path(log_path)
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    cmd = [exe, "-ns", str(Path(edp_file).resolve())]
+
+    for attempt in range(retry + 1):
+        try:
+            with open(log_path, "w", encoding="utf-8") as log:
+                proc = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, cwd=workdir, timeout=timeout)
+            break
+        except subprocess.TimeoutExpired:
+            if attempt == retry:
+                raise FreeFemError(
+                    f"Timeout after {timeout} s (attempt {attempt + 1}/{retry + 1}) running {edp_file}\n"
+                    f"log: {log_path}\n{_log_tail(log_path)}"
+                ) from None
+
+    lines = [line for line in _log_tail(log_path).splitlines() if line.strip()]
+    if proc.returncode != 0 or not lines or lines[-1].strip() != "Ok: Normal End":
+        raise FreeFemError(
+            f"FreeFEM failed (exit code {proc.returncode}) running {edp_file}\n"
+            f"log: {log_path}\n{_log_tail(log_path)}"
+        )
+
+
 class FreeFEMrunner:
-    def __init__(self, edp_files: List[str]):
+    """
+    Runs FreeFEM scripts of one run folder in parallel.
+
+    Each script runs with ``workdir`` as its current directory and writes its output to
+    ``workdir/logs/<script name>.log``.
+
+    Args:
+        edp_files (list[str]): The scripts to run.
+        workdir (str | Path): The run folder.
+    """
+    def __init__(self, edp_files: List[str], workdir: str | Path):
         self.edp_files = edp_files
+        self.workdir = Path(workdir)
+
+    def log_path(self, edp_file: str | Path) -> Path:
+        return self.workdir / "logs" / f"{Path(edp_file).stem}.log"
 
     # ---------------------------------------------------------
     # Build correct FreeFem executable path
     # ---------------------------------------------------------
 
-    def _resolve_freefem_exe(self, freefem_path: str) -> str:
-        """Return full path to FreeFem executable based on OS."""
+    def _resolve_freefem_exe(self, freefem_path: Optional[str]) -> str:
+        """Return full path to FreeFem executable based on OS. Auto-detects it if not given."""
 
-        d = Path(freefem_path)
-
-        if d.is_file():
-            return str(d)
-
-        if sys.platform.startswith("win"):
-            exe = d / "FreeFem++.exe"
-            if exe.exists():
-                return str(exe)
-        else:
-            exe = d / "FreeFem++"
-            if exe.exists():
-                return str(exe)
-
-        raise FileNotFoundError(
-            f"FreeFem++ not found in {freefem_path}. "
-            "Provide the directory OR full path to executable."
-        )
-
-    # ---------------------------------------------------------
-    # Run a FreeFEM script in a thread (Jupyter-safe)
-    # ---------------------------------------------------------
-
-    async def edp_exec(
-        self,
-        edp_file: str,
-        freefem_path: str,
-        print_log: bool = False,
-        timeout: Optional[int] = None,
-        retry: int = 0,
-    ):
-        """
-        Runs one FreeFEM job using threads (Jupyter-safe).
-        """
-        logger = get_edp_logger(edp_file)
-        logger.info(f"Starting EDP: {edp_file}")
-
-        progress = widgets.HTML(
-            f"<b>⏳ Running:</b> {edp_file}",
-            layout=widgets.Layout(margin="4px 0")
-        )
-        display(progress)
-
-        exe = self._resolve_freefem_exe(freefem_path)
-
-        cmd = [exe, "-ns", edp_file]
-
-        # Threaded subprocess
-        def run_subprocess():
-            for attempt in range(retry + 1):
-                try:
-                    return subprocess.run(
-                        cmd,
-                        stdout=subprocess.PIPE,
-                        stderr=subprocess.STDOUT,
-                        text=True,
-                        # env=env,
-                        shell=(os.name == "nt"),
-                        timeout=timeout
-                    )
-                except subprocess.TimeoutExpired:
-                    logger.error(f"Timeout on attempt {attempt+1}/{retry+1}")
-                    if attempt == retry:
-                        raise
-            return None
-
-        # Await result
-        try:
-            result = await asyncio.to_thread(run_subprocess)
-        except subprocess.TimeoutExpired:
-            progress.value = f"<b>❌ Timeout:</b> {edp_file}"
-            logger.error("Execution timed out")
-            raise FreeFemError(f"Timeout running FreeFEM: {edp_file}")
-
-        # Parse output
-        output = result.stdout or ""
-        logger.debug("Full output captured")  
-
-        for line in output.splitlines():
-            logger.info(line)
-
-            if print_log:
-                print(line)
-
-        if output.splitlines()[-1] == "Ok: Normal End":
-            progress.value = f"<b>✅ Done:</b> {edp_file}"
-            logger.info(f"Completed EDP: {edp_file}")
-        else:
-            progress.value = f"<b>❌ Error:</b> {edp_file}"
-            logger.error(f"FreeFEM error")
-            #raise FreeFemError(error)
-
-    # ---------------------------------------------------------
-    # Parallel execution (async semaphore)
-    # ---------------------------------------------------------
-
-    async def limited_exec(self, semaphore, *args, **kwargs):
-        async with semaphore:
-            await self.edp_exec(*args, **kwargs)
-
-    # ---------------------------------------------------------
-    # Master run function
-    # ---------------------------------------------------------
-
-    async def run(
-        self,
-        cores: int = 4,
-        print_log: bool = False,
-        freefem_path: Optional[str] = None,
-        timeout: Optional[int] = None,
-        retry: int = 0
-    ):
-        """
-        Runs all FreeFEM EDP files in parallel.
-        """
-
-        # Auto-detect FreeFem++ if not provided
         if freefem_path is None:
             freefem_path = detect_freefem()
             if not freefem_path:
@@ -953,24 +869,117 @@ class FreeFEMrunner:
                     "Specify freefem_path manually."
                 )
 
-        sys_cores = psutil.cpu_count(logical=False)
+        d = Path(freefem_path)
+
+        if d.is_file():
+            return str(d)
+
+        exe = d / ("FreeFem++.exe" if sys.platform.startswith("win") else "FreeFem++")
+        if exe.exists():
+            return str(exe)
+
+        raise FileNotFoundError(
+            f"FreeFem++ not found in {freefem_path}. "
+            "Provide the directory OR full path to executable."
+        )
+
+    def _check_cores(self, cores: int):
+        sys_cores = available_cores()
         if cores > sys_cores:
-            raise ValueError(f"Input core count is greater than the available cores on this system.")
+            raise ValueError(f"Input core count ({cores}) is greater than the cores available to this process ({sys_cores}).")
+
+    def _print_log(self, edp_file: str):
+        print(self.log_path(edp_file).read_text(encoding="utf-8", errors="replace"))
+
+    @staticmethod
+    def _raise_failures(failures: list[Exception]):
+        if failures:
+            raise FreeFemError(f"{len(failures)} FreeFEM run(s) failed:\n\n" + "\n\n".join(str(e) for e in failures))
+
+    # ---------------------------------------------------------
+    # Synchronous execution (scripts, SLURM jobs, simflow stages)
+    # ---------------------------------------------------------
+
+    def run_sync(
+        self,
+        cores: int = 4,
+        print_log: bool = False,
+        freefem_path: Optional[str] = None,
+        timeout: Optional[float] = None,
+        retry: int = 0
+    ):
+        """
+        Runs all FreeFEM scripts in parallel and blocks until they finish.
+
+        All scripts run to completion even if some fail; the failures are then raised together.
+
+        Raises:
+            FreeFemError: if any script failed or timed out.
+        """
+        exe = self._resolve_freefem_exe(freefem_path)
+        self._check_cores(cores)
+
+        failures = []
+        with ThreadPoolExecutor(max_workers=cores) as pool:
+            futures = {
+                pool.submit(run_edp, f, exe, self.workdir, self.log_path(f), timeout, retry): f
+                for f in self.edp_files
+            }
+            for future in as_completed(futures):
+                try:
+                    future.result()
+                except FreeFemError as e:
+                    failures.append(e)
+                if print_log:
+                    self._print_log(futures[future])
+
+        self._raise_failures(failures)
+
+    # ---------------------------------------------------------
+    # Asynchronous execution with progress widgets (Jupyter)
+    # ---------------------------------------------------------
+
+    async def run(
+        self,
+        cores: int = 4,
+        print_log: bool = False,
+        freefem_path: Optional[str] = None,
+        timeout: Optional[float] = None,
+        retry: int = 0
+    ):
+        """
+        Runs all FreeFEM scripts in parallel, showing one progress line per script.
+
+        Same behaviour as :meth:`run_sync`, for use with ``await`` in a notebook.
+
+        Raises:
+            FreeFemError: if any script failed or timed out.
+        """
+        exe = self._resolve_freefem_exe(freefem_path)
+        self._check_cores(cores)
         semaphore = asyncio.Semaphore(cores)
 
-        tasks = [
-            self.limited_exec(
-                semaphore,
-                file,
-                freefem_path,
-                print_log,
-                timeout,
-                retry
-            )
-            for file in self.edp_files
-        ]
+        async def run_one(edp_file: str):
+            progress = widgets.HTML(f"<b>⏳ Running:</b> {edp_file}", layout=widgets.Layout(margin="4px 0"))
+            display(progress)
+            async with semaphore:
+                try:
+                    await asyncio.to_thread(
+                        run_edp, edp_file, exe, self.workdir, self.log_path(edp_file), timeout, retry
+                    )
+                    progress.value = f"<b>✅ Done:</b> {edp_file}"
+                except FreeFemError:
+                    progress.value = f"<b>❌ Error:</b> {edp_file} (log: {self.log_path(edp_file)})"
+                    raise
+                finally:
+                    if print_log:
+                        self._print_log(edp_file)
 
-        await asyncio.gather(*tasks)
+        results = await asyncio.gather(*(run_one(f) for f in self.edp_files), return_exceptions=True)
+        for r in results:
+            if isinstance(r, BaseException) and not isinstance(r, FreeFemError):
+                raise r
+        self._raise_failures([r for r in results if isinstance(r, FreeFemError)])
 
 
 class ResultGatherer():
@@ -1041,7 +1050,7 @@ class ResultGatherer():
                 yaml_data[result_name] = self.__make_header(result_name)
 
         yaml_data['Capacitance Matrix'] = self.gather_cm_results(remove)
-        yaml_data['Control Electrodes'] = [item[0] for item in files]
+        yaml_data['Control Electrodes'] = [ename for ename, _ in self.result_files["cm"]]
 
         with open(self.savedir.parent / "metadata.yaml", 'w') as f:
             yaml.dump(yaml_data, f, sort_keys=False, default_flow_style=False)
@@ -1068,29 +1077,63 @@ class ResultGatherer():
 
 
 class FreeFEM():
+    """
+    Generates the FreeFEM scripts for a run folder, runs them, and gathers their results.
+
+    Args:
+        config_file (str): The config YAML written by GMSHmaker and completed by FFconfigurator.
+            Its ``savedir`` is the run folder; all outputs go inside it.
+    """
     def __init__(self, config_file: str):
-    
+
         edps = EDPpreparer(config_file)
-        self.savedir = Path(edps.config['savedir']) / Path("results")
+        self.workdir = edps.workdir
+        self.savedir = self.workdir / "results"
         self.savedir.mkdir(exist_ok=True)
         self.result_files = edps.result_files
         self.extract_opt = edps.config['extract_opt']
-        self.ffrunner = FreeFEMrunner(edps.edp_files)
+        self.ffrunner = FreeFEMrunner(edps.edp_files, self.workdir)
 
-    
+
     async def run(
         self,
         cores: int = 4,
         print_log: bool = False,
         freefem_path: Optional[str] = None,
-        timeout: Optional[int] = None,
+        timeout: Optional[float] = None,
         retry: int = 0,
         remove: bool=True
         ):
-        
+        """
+        Runs all scripts with a progress line per script (use with ``await`` in a notebook),
+        then gathers the results into ``results/`` and ``metadata.yaml``.
+
+        Raises:
+            FreeFemError: if any script failed or timed out. No results are gathered then.
+        """
         await self.ffrunner.run(cores, print_log, freefem_path, timeout, retry)
-        rg = ResultGatherer(self.savedir, self.result_files, self.extract_opt, remove_files=remove)
-        logging.shutdown()
+        self._gather(remove)
+
+    def run_sync(
+        self,
+        cores: int = 4,
+        print_log: bool = False,
+        freefem_path: Optional[str] = None,
+        timeout: Optional[float] = None,
+        retry: int = 0,
+        remove: bool=True
+        ):
+        """
+        Blocking version of :meth:`run`, for scripts, SLURM jobs and simflow stages.
+
+        Raises:
+            FreeFemError: if any script failed or timed out. No results are gathered then.
+        """
+        self.ffrunner.run_sync(cores, print_log, freefem_path, timeout, retry)
+        self._gather(remove)
+
+    def _gather(self, remove: bool):
+        ResultGatherer(self.savedir, self.result_files, self.extract_opt, remove_files=remove)
         self.extract_and_save_convergence()
 
     def extract_and_save_convergence(self):
@@ -1121,7 +1164,9 @@ class FreeFEM():
                         data[electrode_name]["change"].append(float(change_part))
 
         electrodes = list(data.keys())
-        n_iterations = max(len(data[e]["energy"]) for e in electrodes)
+        n_iterations = max((len(data[e]["energy"]) for e in electrodes), default=0)
+        if n_iterations == 0:
+            return
 
         with open(output_path, "w") as f:
             

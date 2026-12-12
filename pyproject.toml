@@ -21,5 +21,11 @@ license-files = ["LICENSE*"]
 [project.urls]
 Homepage = "https://github.com/eeroqlab/zeroheliumkit"
 
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "freefem: needs a FreeFem++ installation (skipped if none is found)",
+]
+
 [tool.setuptools]
 packages = { find = { include = ['src', 'helpers', 'fem'] } }

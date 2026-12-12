@@ -12,6 +12,7 @@ from platform import system
 
 from zeroheliumkit import Structure, Entity
 from zeroheliumkit.helpers.constants import alpha, rho, g
+from .gmsh_session import start_gmsh_session, end_gmsh_session
 
 def flatten(l):
     return [item for sublist in l for item in sublist]
@@ -54,7 +55,7 @@ class GMSHmaker2D():
         self.filename = filename
         self.savedir = Path(savedir) / Path("geo")
 
-        gmsh.initialize()
+        start_gmsh_session()
         gmsh.model.add("DFG 3D")
 
         surfaces = self.create_gmsh_surfaces()
@@ -320,11 +321,12 @@ class GMSHmaker2D():
 
     def finalize(self):
         """
-        Finalizes the GMSH session and releases all associated resources.
+        Releases the GMSH models built by this object. gmsh itself stays initialized
+        (see gmsh_session.py: MPI builds of gmsh cannot be re-initialized after finalize).
         This method should be called after all mesh generation and processing
         tasks are complete to properly clean up the GMSH environment.
         """
-        gmsh.finalize()
+        end_gmsh_session()
     
     def disable_consoleOutput(self):
         """
