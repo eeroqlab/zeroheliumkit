@@ -82,6 +82,17 @@ Changes
   - recorded as `versions` in the mesh YAML (kept as `mesh_versions` in freefem.yaml), and as
     `Versions` and `Config File` in metadata.yaml (FreeFem++ version of the executable that ran)
   - GMSHmaker writes the gmsh messages of each build to <workdir>/logs/gmsh_<name>.log
+- mesh step for scripts and simflow stages (zeroheliumkit.mesh.step); GMSHmaker stays the notebook API:
+    >>> from zeroheliumkit.mesh import build_mesh
+    >>> summary = build_mesh(device, config, workdir="study/mesh")   # or a .pickle of the design
+    >>> summary  # {'n_nodes': ..., 'n_elements': ..., 'min_size': ..., 'max_size': ..., 'min_quality': ...}
+  - config is a plain dict/YAML/OmegaConf mapping that names layers instead of holding geometry:
+      extrude: {trap: {layer: bottom, z_base: 0, height: 0.2, physical_name: METAL}}
+      pecs:    {mid: {layer: bottom, indices: [0], volume: trap}}
+    settings_from_config(design, config) builds GMSHmaker's settings from it
+  - the config is recorded in <name>.yaml under `config`, the design kept as <name>.pickle
+- GMSHmaker no longer changes the settings objects passed to it (works on copies), and provides
+  GMSHmaker.summary (also in <name>.yaml): node/element counts, min/max element edge, worst quality
 - docs: gmshfem notebook uses workdir (dump/mesh, dump/heliumsurface, dump/ff)
 
 0.6.1

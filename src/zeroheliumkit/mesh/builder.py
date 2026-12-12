@@ -8,7 +8,7 @@
 '''
 
 import gmsh
-import sys, os, yaml, warnings
+import sys, os, yaml, warnings, copy
 import numpy as np
 
 from shapely import Polygon, MultiPolygon, LineString, MultiLineString, get_coordinates, point_on_surface
@@ -52,6 +52,21 @@ def custom_dict_factory(data):
     A custom dict_factory to exclude 'geometry' attributes.
     """
     return {k: v for (k, v) in data if k != "geometry"}
+
+
+def mesh_summary(dim: int) -> dict:
+    """
+    Size of the current gmsh mesh: node and element counts, the shortest and longest element
+    edge, and the worst element quality (minSICN: 1 is ideal, <= 0 is an inverted element).
+    """
+    _, tags, _ = gmsh.model.mesh.getElements(dim)
+    tags = np.concatenate(tags) if tags else np.array([], dtype=np.uint64)
+    summary = {"n_nodes": int(len(gmsh.model.mesh.getNodes()[0])), "n_elements": int(len(tags))}
+    if len(tags):
+        summary["min_size"] = float(gmsh.model.mesh.getElementQualities(tags, "minEdge").min())
+        summary["max_size"] = float(gmsh.model.mesh.getElementQualities(tags, "maxEdge").max())
+        summary["min_quality"] = float(gmsh.model.mesh.getElementQualities(tags, "minSICN").min())
+    return summary
 
 
 #---------------------------------------------
@@ -282,11 +297,11 @@ class GMSHmaker():
                  name: str="device",
                  overwrite: bool=None):
         
-        self.extrude = extrude
-        self.surfaces = surfaces
-        self.pecs = pecs
-        self.pmcs = pmcs
-        self.mesh = mesh
+        # work on copies: the build fills in tags and group ids, and the caller's settings must
+        # not change (one deepcopy keeps links such as PECSettings.volume -> ExtrudeSettings)
+        self.extrude, self.surfaces, self.pecs, self.pmcs, self.mesh = \
+            copy.deepcopy((extrude, surfaces, pecs, pmcs, mesh))
+        self.summary = {}
 
         self.settings_initialize()
 
@@ -358,12 +373,14 @@ class GMSHmaker():
                 self.physicalSurfaces = self.create_PhysicalSurfaces()
             if self.pmcs:
                 self.create_PhysicalSurfaces_for_pmcs()
-            self.export_config()
 
             if self.mesh is not None:
                 self.setup_mesh_fields()
                 self.create_mesh(dim=self.mesh.dim)
-            
+
+            self.summary["n_physical_volumes"] = len(self.physicalVolumes)
+            self.summary["n_physical_surfaces"] = len(getattr(self, "physicalSurfaces", {}))
+            self.export_config()
             self.create_geo()
             
             if self.open_gmsh:
@@ -1049,6 +1066,7 @@ class GMSHmaker():
 
                 print("mesh is constructed")
                 gmsh.model.mesh.setOrder(1)
+                self.summary.update(mesh_summary(dim))
                 gmsh.option.setNumber("Mesh.MshFileVersion", 2.2)
                 gmsh.option.setNumber("Mesh.Binary", 0)
                 
@@ -1132,6 +1150,7 @@ class GMSHmaker():
             'extrude': {k: asdict(v, dict_factory=custom_dict_factory) for (k, v) in self.extrude.items()},
             'physicalSurfaces': phys_surfaces,
             'physicalVolumes': {k: v.get('group_id') for (k, v) in self.physicalVolumes.items()},
+            'summary': self.summary,
             'versions': tool_versions("gmsh"),  # record only; not read by later steps
         }
         with open(self.workdir / f"{self.save.name}.yaml", 'w') as file:
