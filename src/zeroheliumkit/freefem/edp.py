@@ -12,6 +12,7 @@ from pathlib import Path
 
 from ..physics.constants import rho, g, alpha
 from .._workdir import resolve_config_path
+from .heliumsurface import MESH_PLACEHOLDER
 from .config import MeshAdaptationConfig, ExtractConfig, axis_ordering, config_quantity
 
 
@@ -111,8 +112,13 @@ class EDPpreparer():
         Returns:
             code (str): code containing the helium curvature script.
         """
+        curvature = extract_cfg.get('curvature_config')
+        script = curvature["script"]
+        if "meshfile" in curvature:  # since 0.6.2 the mesh path is filled in here
+            meshfile = resolve_config_path(curvature["meshfile"], self.workdir)
+            script = script.replace(MESH_PLACEHOLDER, freefem_relpath(meshfile, self.workdir))
         code  = headerFrame("HELIUM CURVATURE")
-        code += extract_cfg.get('curvature_config')["script"]
+        code += script
         code += headerFrame("HELIUM CURVATURE")
         return code
     

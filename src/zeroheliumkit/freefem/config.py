@@ -172,6 +172,14 @@ class FFconfigurator():
 
             del mergeddict["config_file"]
 
+            # helium surface mesh of a curvature config: relative to this YAML's folder, like meshfile
+            out_dir = self.output_file.parent
+            for i, extract in enumerate(mergeddict["extract_opt"]):
+                curvature = extract.get("curvature_config")
+                if curvature and "meshfile" in curvature:
+                    curvature = dict(curvature, meshfile=relative_posix(curvature["meshfile"], out_dir))
+                    mergeddict["extract_opt"][i] = dict(extract, curvature_config=curvature)
+
             if isinstance(self.adaptation_config, MeshAdaptationConfig):
                 mergeddict['adaptation_config'] = asdict(self.adaptation_config)
             yaml.safe_dump(mergeddict, file, sort_keys=False, indent=3)

@@ -39,6 +39,7 @@ class GMSHmaker2D():
         self.mesh_config = mesh_config
         self.filename = filename
         self.savedir = Path(savedir) / Path("geo")
+        self.savedir.mkdir(parents=True, exist_ok=True)
 
         start_gmsh_session()
         gmsh.model.add("DFG 3D")

@@ -14,6 +14,10 @@ from platform import system
 
 from ..physics.constants import alpha, rho, g
 
+# stands for the mesh path in the script of get_code_config; EDPpreparer replaces it with the
+# path relative to the run folder the script ends up in
+MESH_PLACEHOLDER = "__HELIUM_SURFACE_MESH__"
+
 
 def add_spaces(num: int) -> str:
     return ' ' * num
@@ -61,20 +65,22 @@ class HeliumSurfaceFreeFEM():
             self.save_edp(path / Path(meshfile_path.stem))
 
 
-    def create_edp(self):
+    def create_edp(self, meshfile_path: str = None):
         """
         Generates the FreeFEM script for the helium surface problem.
         
         Args:
-            meshfile_path (str, optional): The path to the directory containing the mesh file.
+            meshfile_path (str, optional): The mesh path to write into the script. Defaults to
+                the mesh made by GMSHmaker2D, as given in ``fem_config``.
         """
 
         code = """load "gmsh"\n"""
-        path = Path(self.fem_config['meshname'])
-        if sys.platform.startswith("win"):
-            meshfile_path = str(path).replace("\\", "\\\\")
-        else:
-            meshfile_path = str(path)
+        if meshfile_path is None:
+            path = Path(self.fem_config['meshname'])
+            if sys.platform.startswith("win"):
+                meshfile_path = str(path).replace("\\", "\\\\")
+            else:
+                meshfile_path = str(path)
         code += f"""mesh heliumsurfTh = gmshload("{meshfile_path}");\n"""
 
 
@@ -122,9 +128,12 @@ class HeliumSurfaceFreeFEM():
         
         Returns:
             dict: Configuration dictionary containing the FreeFEM script and simulation parameters.
+                ``meshfile`` is the helium surface mesh; the script refers to it through
+                MESH_PLACEHOLDER, so the path in the final script is relative to its run folder.
         """
         config = {
-            "script": self.create_edp(),
+            "script": self.create_edp(MESH_PLACEHOLDER),
+            "meshfile": str(Path(self.fem_config['meshname']).absolute()),
             "displacement": "disp",
             "bulk_helium_distances": bulk_helium_distances if isinstance(bulk_helium_distances, list) else [bulk_helium_distances],
             "surface_helium_level": surface_helium_level

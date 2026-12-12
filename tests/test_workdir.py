@@ -177,3 +177,20 @@ def test_gmsh_ignores_user_config_files(tmp_path):
                           timeout=120, env=env)
     assert proc.returncode == 0, proc.stderr[-2000:]
     assert float(proc.stdout.split()[-1]) == 1.0
+
+
+def test_helium_surface_mesh_path_is_relative_to_the_run_folder(tmp_path, box_mesh_dir, box_mesh, elsewhere):
+    # GMSHmaker2D(savedir="hs") from the notebook's cwd: meshname is cwd-relative
+    from zeroheliumkit.freefem import ExtractConfig, HeliumSurfaceFreeFEM
+    (elsewhere / "hs" / "geo").mkdir(parents=True)
+    (elsewhere / "hs" / "geo" / "surf.msh").write_bytes(box_mesh.read_bytes())
+    hs = HeliumSurfaceFreeFEM({"meshname": "hs/geo/surf.msh", "savedir": "hs",
+                               "physicalLines": [{"id": 1, "value": 0}]})
+    curvature = hs.get_code_config(bulk_helium_distances=[0, 0.01], surface_helium_level=1.0)
+
+    settings = BOX_SETTINGS | {"extract_opt": [ExtractConfig("c", "phi", "xy", (1, 9, 5), (1, 9, 4), curvature)]}
+    ffc = FFconfigurator(config_file=str(box_mesh_dir), workdir=tmp_path / "run", **settings)
+    code = open(EDPpreparer(str(ffc.output_file)).edp_files[0]).read()
+
+    assert 'gmshload("../elsewhere/hs/geo/surf.msh")' in code
+    assert "__HELIUM_SURFACE_MESH__" not in code

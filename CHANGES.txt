@@ -70,6 +70,10 @@ Changes
   GMSHmaker without workdir (writes into ./dump), FFconfigurator without workdir (merges into the mesh
   YAML in place); these keep the old behaviour of overwriting earlier results
 - gmsh is initialized without reading ~/.gmshrc, so personal gmsh settings no longer change meshes
+- bug fixes: helium surface curvature in FreeFEM runs (ExtractConfig with HeliumSurfaceFreeFEM.get_code_config)
+             failed to find its mesh since FreeFEM runs in the run folder; the mesh path is now written
+             relative to the run folder. GMSHmaker2D creates its geo/ folder itself
+- docs: gmshfem notebook uses workdir (dump/mesh, dump/heliumsurface, dump/ff)
 
 0.6.1
 ----------------
