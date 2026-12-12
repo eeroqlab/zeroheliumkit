@@ -6,8 +6,9 @@ from .._legacy import renamed_attribute
 try:
     from .builder import (GMSHmaker, ExtrudeSettings, SurfaceSettings, PECSettings, PMCSettings,
                           MeshSettings, BoxFieldMeshSettings, DistanceFieldMeshSettings)
+    from .surface2d import GMSHmaker2D
 except ModuleNotFoundError as e:
-    raise_missing_extra(e, __name__)
+    raise_missing_extra(e, __name__, "mesh")
 
 __all__ = [
     "GMSHmaker",
@@ -18,6 +19,7 @@ __all__ = [
     "MeshSettings",
     "BoxFieldMeshSettings",
     "DistanceFieldMeshSettings",
+    "GMSHmaker2D",
     ]
 
 # pre-0.6.2 name, removed in the next release

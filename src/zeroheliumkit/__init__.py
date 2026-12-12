@@ -23,10 +23,11 @@ _legacy.install()  # pre-0.6.2 module paths (zeroheliumkit.src, .fem, .helpers) 
 # still does. name -> subpackage that defines it
 _LAZY = {
     **dict.fromkeys(["GMSHmaker", "ExtrudeSettings", "SurfaceSettings", "PECSettings", "PMCSettings",
-                     "MeshSettings", "BoxFieldMeshSettings", "DistanceFieldMeshSettings"], ".mesh"),
-    **dict.fromkeys(["FreeFEM", "ExtractConfig", "FFconfigurator", "FieldAnalyzer",
-                     "FreeFemResultParser", "CouplingConstants", "GMSHmaker2D",
+                     "MeshSettings", "BoxFieldMeshSettings", "DistanceFieldMeshSettings",
+                     "GMSHmaker2D"], ".mesh"),
+    **dict.fromkeys(["FreeFEM", "ExtractConfig", "FFconfigurator", "FreeFemResultParser",
                      "HeliumSurfaceFreeFEM"], ".freefem"),
+    **dict.fromkeys(["FieldAnalyzer", "CouplingConstants"], ".analysis"),
 }
 
 

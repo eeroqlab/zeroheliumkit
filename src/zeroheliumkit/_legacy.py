@@ -20,19 +20,21 @@ import sys
 import types
 import warnings
 
-# old module -> new module. Old submodules not listed here map by prefix (src. -> design.).
+# old module -> new module, or a tuple of new modules for an old module that was split.
+# Old submodules not listed here map by prefix (src. -> design.).
 MODULES = {
     "zeroheliumkit.src": "zeroheliumkit.design",
     "zeroheliumkit.helpers": "zeroheliumkit.physics",
+    "zeroheliumkit.fem": ("zeroheliumkit.mesh", "zeroheliumkit.freefem", "zeroheliumkit.analysis"),
     "zeroheliumkit.fem.gmsher": "zeroheliumkit.mesh.builder",
     "zeroheliumkit.fem.gmsh_session": "zeroheliumkit.mesh.session",
-    "zeroheliumkit.fem.freefemer": "zeroheliumkit.freefem.freefemer",
-    "zeroheliumkit.fem.fieldreader": "zeroheliumkit.freefem.fieldreader",
-    "zeroheliumkit.fem.heliumsurface": "zeroheliumkit.freefem.heliumsurface",
+    "zeroheliumkit.fem.freefemer": ("zeroheliumkit.freefem.config", "zeroheliumkit.freefem.edp",
+                                    "zeroheliumkit.freefem.runner", "zeroheliumkit.freefem.results"),
+    "zeroheliumkit.fem.fieldreader": ("zeroheliumkit.freefem.results", "zeroheliumkit.analysis.fields"),
+    "zeroheliumkit.fem.heliumsurface": ("zeroheliumkit.mesh.surface2d", "zeroheliumkit.freefem.heliumsurface"),
     "zeroheliumkit.fem.palacer": "zeroheliumkit.palace.palacer",
 }
-# zeroheliumkit.fem itself combined these two packages
-FEM_PACKAGES = ("zeroheliumkit.mesh", "zeroheliumkit.freefem")
+OLD_PACKAGES = ("zeroheliumkit.src", "zeroheliumkit.helpers", "zeroheliumkit.fem")
 LEGACY_PACKAGE_NAMES = ("src", "fem", "helpers")
 
 
@@ -41,8 +43,8 @@ def warn_renamed(old: str, new: str, stacklevel: int = 3):
                   FutureWarning, stacklevel=stacklevel)
 
 
-def new_module_name(old: str) -> str | None:
-    """The new module for a pre-0.6.2 module path, or None if ``old`` is not one."""
+def new_module_name(old: str) -> str | tuple[str, ...] | None:
+    """The new module(s) for a pre-0.6.2 module path, or None if ``old`` is not one."""
     if old in MODULES:
         return MODULES[old]
     for old_pkg in ("zeroheliumkit.src", "zeroheliumkit.helpers"):
@@ -51,40 +53,48 @@ def new_module_name(old: str) -> str | None:
     return None
 
 
-def _make_fem_package() -> types.ModuleType:
-    module = types.ModuleType("zeroheliumkit.fem", "Pre-0.6.2 alias of zeroheliumkit.mesh + zeroheliumkit.freefem")
-    module.__path__ = []  # a package, so the old submodules can be imported below it
+def _merged_module(old: str, sources: tuple[str, ...]) -> types.ModuleType:
+    """A stand-in for an old module whose contents now live in several new modules."""
+    module = types.ModuleType(old, f"Pre-0.6.2 alias of {' + '.join(sources)}")
+    if old in OLD_PACKAGES:
+        module.__path__ = []  # a package, so the old submodules can be imported below it
     module.__all__ = []
-    for name in FEM_PACKAGES:
-        package = importlib.import_module(name)
-        for attr in package.__all__:
-            setattr(module, attr, getattr(package, attr))
-        module.__all__ += package.__all__
-    module.__getattr__ = _fem_renamed_attribute
+    for name in sources:
+        source = importlib.import_module(name)
+        # packages: their public API; split modules: everything the old module defined
+        names = source.__all__ if hasattr(source, "__path__") else \
+            [n for n in vars(source) if not (n.startswith("__") and n.endswith("__"))]
+        for attr in names:
+            setattr(module, attr, getattr(source, attr))
+        module.__all__ += [n for n in names if not n.startswith("_")]
+    module.__getattr__ = lambda name: _old_renamed_attribute(old, name)
     return module
 
 
-# names zeroheliumkit.fem exported that were renamed since -> (new package, new name)
-FEM_RENAMED = {"PMCSetting": ("zeroheliumkit.mesh", "PMCSettings")}
+# names old modules exported that were renamed since -> (new module, new name)
+RENAMED = {
+    "zeroheliumkit.fem": {"PMCSetting": ("zeroheliumkit.mesh", "PMCSettings")},
+}
 
 
-def _fem_renamed_attribute(name):
-    if name in FEM_RENAMED:
-        package, new = FEM_RENAMED[name]
-        warn_renamed(f"zeroheliumkit.fem.{name}", f"{package}.{new}")
-        return getattr(importlib.import_module(package), new)
-    raise AttributeError(f"module 'zeroheliumkit.fem' has no attribute {name!r}")
+def _old_renamed_attribute(old: str, name: str):
+    if name in RENAMED.get(old, {}):
+        module, new = RENAMED[old][name]
+        warn_renamed(f"{old}.{name}", f"{module}.{new}", stacklevel=4)
+        return getattr(importlib.import_module(module), new)
+    raise AttributeError(f"module {old!r} has no attribute {name!r}")
 
 
 class _AliasLoader(importlib.abc.Loader):
-    def __init__(self, new: str | None):
+    def __init__(self, new: str | tuple[str, ...]):
         self.new = new
 
     def create_module(self, spec):
+        merged = isinstance(self.new, tuple)
         # stacklevel 3 = the importing line: warnings skips the importlib bootstrap frames
-        warn_renamed(spec.name, self.new or " + ".join(FEM_PACKAGES), stacklevel=3)
-        if self.new is None:
-            return _make_fem_package()
+        warn_renamed(spec.name, " + ".join(self.new) if merged else self.new, stacklevel=3)
+        if merged:
+            return _merged_module(spec.name, self.new)
         return importlib.import_module(self.new)
 
     def exec_module(self, module):
@@ -93,14 +103,11 @@ class _AliasLoader(importlib.abc.Loader):
 
 class _AliasFinder(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
-        if fullname == "zeroheliumkit.fem":
-            return importlib.machinery.ModuleSpec(fullname, _AliasLoader(None), is_package=True)
         new = new_module_name(fullname)
         if new is None:
             return None
         # is_package only for the old packages: for a module, importlib would add a __path__ to it
-        is_package = fullname in ("zeroheliumkit.src", "zeroheliumkit.helpers")
-        return importlib.machinery.ModuleSpec(fullname, _AliasLoader(new), is_package=is_package)
+        return importlib.machinery.ModuleSpec(fullname, _AliasLoader(new), is_package=fullname in OLD_PACKAGES)
 
 
 def install():

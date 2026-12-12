@@ -9,7 +9,7 @@ import textwrap
 import pytest
 
 from zeroheliumkit._legacy import new_module_name, renamed_kwargs
-from zeroheliumkit.freefem.heliumsurface import GMSHmaker2D
+from zeroheliumkit.mesh.surface2d import GMSHmaker2D
 
 
 def run_fresh(code: str):
@@ -54,6 +54,16 @@ def test_old_module_paths_import_the_new_modules_with_a_warning():
     legacy("from zeroheliumkit.fem.gmsh_session import start_gmsh_session", "zeroheliumkit.fem.gmsh_session")
     legacy("from zeroheliumkit.fem.palacer import PalaceConfig", "zeroheliumkit.fem.palacer")
     assert PalaceConfig is zeroheliumkit.palace.PalaceConfig
+
+    import zeroheliumkit.analysis
+    legacy("from zeroheliumkit.fem.fieldreader import FieldAnalyzer as FA, FreeFemResultParser as FP, make_smooth",
+           "zeroheliumkit.fem.fieldreader")
+    assert FA is zeroheliumkit.analysis.FieldAnalyzer and FP is zeroheliumkit.freefem.FreeFemResultParser
+    legacy("from zeroheliumkit.fem.heliumsurface import GMSHmaker2D as G2, HeliumSurfaceFreeFEM as H2",
+           "zeroheliumkit.fem.heliumsurface")
+    assert G2 is zeroheliumkit.mesh.GMSHmaker2D and H2 is zeroheliumkit.freefem.HeliumSurfaceFreeFEM
+    from zeroheliumkit.fem.freefemer import EDPpreparer, ResultGatherer, run_edp, headerFrame, axis_ordering
+    from zeroheliumkit.fem import CouplingConstants
 
     legacy("from zeroheliumkit.helpers.constants import rho", "zeroheliumkit.helpers")
     assert rho == zeroheliumkit.physics.constants.rho

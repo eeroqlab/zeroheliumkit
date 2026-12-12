@@ -8,8 +8,9 @@ import numpy as np
 import pytest
 import yaml
 
-from zeroheliumkit.freefem.freefemer import (EDPpreparer, FreeFEM, FreeFEMrunner, FreeFemError,
-                                         available_cores, freefem_relpath, run_edp)
+from zeroheliumkit.freefem.edp import EDPpreparer, freefem_relpath
+from zeroheliumkit.freefem.runner import (FreeFEM, FreeFEMrunner, FreeFemError, available_cores,
+                                         run_edp)
 
 
 def fake_freefem(tmp_path: Path, body: str) -> str:

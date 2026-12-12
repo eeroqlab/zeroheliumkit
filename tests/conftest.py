@@ -5,7 +5,8 @@ import gmsh
 import pytest
 import yaml
 
-from zeroheliumkit.freefem.freefemer import ExtractConfig, FFconfigurator, detect_freefem
+from zeroheliumkit.freefem.config import ExtractConfig, FFconfigurator
+from zeroheliumkit.freefem.runner import detect_freefem
 from zeroheliumkit.mesh.session import end_gmsh_session, start_gmsh_session
 
 

@@ -15,7 +15,7 @@ PKG_DIR = Path(zeroheliumkit.__file__).parent
 def test_managed_options_cover_every_option_zhk_sets():
     pattern = re.compile(r'gmsh\.option\.setNumber\(\s*"([^"]+)"')
     used = set()
-    for module in ["mesh/builder.py", "freefem/heliumsurface.py"]:
+    for module in ["mesh/builder.py", "mesh/surface2d.py"]:
         used |= set(pattern.findall((PKG_DIR / module).read_text()))
     assert used - set(MANAGED_OPTIONS) == set()
 

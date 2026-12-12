@@ -30,12 +30,9 @@ Functions:
     Smooths the coupling constants using a Gaussian filter.
 
 Classes:
-- FreeFemResultParser: A class for parsing and loading results from FreeFem simulations.
 - FieldAnalyzer: A class for analyzing and plotting field data extracted from FEM simulations.
 """
 
-import yaml
-import polars as pl
 import numpy as np
 import matplotlib.pyplot as plt
 
@@ -48,7 +45,6 @@ from scipy.interpolate import RegularGridInterpolator
 from matplotlib.ticker import MaxNLocator
 from dataclasses import dataclass
 from shapely import Polygon, Point
-from pathlib import Path
 from ..design.settings import GRAY
 
 
@@ -88,11 +84,13 @@ def inside_trap(geom: Polygon, x: float, y: float) -> bool:
     """ checks if (x,y) is inside polygon """
     return Point(x, y).within(geom)
 
+
 def generate_mask(xlist: list | np.ndarray, ylist: list | np.ndarray, mask_area: Polygon) -> np.ndarray:
     X, Y = np.meshgrid(xlist, ylist)
     mask = np.vectorize(inside_trap, excluded=["geom"])(mask_area, X, Y)
     mask = np.invert(mask)
     return mask
+
 
 def set_limits(ax, xminmax, yminmax, aspect='equal'):
     ax.set_xlim(*xminmax)
@@ -435,87 +433,6 @@ def segment_coordinate_ticks(vertices, path, vertex_s, axis="auto", nbins=4, edg
                 positions.append(vertex_s[k] + t * (vertex_s[k + 1] - vertex_s[k]))
                 labels.append(f"{v:g}")
     return np.array(positions), labels
-
-
-class FreeFemResultParser():
-    """
-    Parses and loads results from FreeFem simulations using metadata and data files.
-
-    Args:
-        metadata_file (str): Path to the YAML metadata file containing simulation information.
-    """
-
-    __slots__ = ['metadata', 'data']
-
-    def __init__(self, metadata_file: str, show: bool=True):
-        with open(metadata_file, 'r') as file:
-            self.metadata = yaml.load(file, Loader=yaml.FullLoader)
-        if show:
-            self.print_table()
-            print("Control Electrodes: " + str(self.metadata["Control Electrodes"]))
-
-
-    def print_table(self):
-        """
-        Prints a formatted table of selected metadata attributes using the tabulate library.
-        """
-
-        exclude_list = ["Capacitance Matrix", "Control Electrodes"]
-        meta = {k: v for k, v in self.metadata.items() if k not in exclude_list}
-        col_names = list(meta.keys())
-        row_names = meta[col_names[0]].keys()
-        table = []
-        for rname in row_names:
-            row = [rname]
-            for _, v in meta.items():
-                row.append(v[rname])
-            table.append(row)
-        print(tabulate(table, headers=col_names))
-
-
-    def load_data(self, savedir: str, fname: str):
-        """
-        Loads electrode field data from a Parquet file and organizes it into a structured dictionary.
-
-        Args:
-            savedir (str): Directory path where the Parquet file is stored.
-            fname (str): Base filename (without extension) of the Parquet file to load.
-        """
-        fullpath = Path(savedir) / Path(fname + ".parquet")
-        df = pl.read_parquet(str(fullpath))
-
-        self.data = {}
-
-        for electrode in df.columns:
-            self.data[electrode] = {}
-            electrode_res = df[electrode].to_numpy()
-
-            schema = self.metadata[fname]["Schema"]
-            num_strings = schema[1:-1].split(", ")
-            shape = tuple(int(num) for num in num_strings)
-
-            array = np.reshape(electrode_res, shape)
-            for i, slice in enumerate(array):
-                slice_value = self.metadata[fname]["Slice Values"][i]
-                self.data[electrode][slice_value] = slice
-
-        self.data['xlist'] = np.linspace(self.metadata[fname]["X Min"], self.metadata[fname]["X Max"], self.metadata[fname]["X Num"], endpoint=True)
-        self.data['ylist'] = np.linspace(self.metadata[fname]["Y Min"], self.metadata[fname]["Y Max"], self.metadata[fname]["Y Num"], endpoint=True)
-
-
-    def get_coupling_constants(self, slice_value: float, round_with_decimals: int=6) -> CouplingConstants:
-        """ Returns the coupling constants at a specific slice value and rounds the data to the specified number of decimal places."""
-        cc = CouplingConstants(
-            x=self.data['xlist'],
-            y=self.data['ylist'],
-            data={k: np.round(v[slice_value], decimals=round_with_decimals) for k, v in self.data.items() if k not in ['xlist', 'ylist']}
-        )
-        return cc
-
-
-    def get_capacitance_matrix(self):
-        """ Returns the capacitance matrix from the metadata. Rows and columns order follows electrodes order in metadata. Units are multiples of 8.854 aF (eps0 * um= 8.8..x 10^-18 F) """
-        return self.metadata["Capacitance Matrix"]
 
 
 class FieldAnalyzer():

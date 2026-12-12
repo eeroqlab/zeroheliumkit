@@ -31,12 +31,19 @@ Changes
     zeroheliumkit.helpers             -> zeroheliumkit.physics
     zeroheliumkit.fem.gmsher          -> zeroheliumkit.mesh.builder
     zeroheliumkit.fem.gmsh_session    -> zeroheliumkit.mesh.session
-    zeroheliumkit.fem.freefemer       -> zeroheliumkit.freefem.freefemer
-    zeroheliumkit.fem.fieldreader     -> zeroheliumkit.freefem.fieldreader
-    zeroheliumkit.fem.heliumsurface   -> zeroheliumkit.freefem.heliumsurface
+    zeroheliumkit.fem.freefemer       -> split into zeroheliumkit.freefem.config  (ExtractConfig, MeshAdaptationConfig, FFconfigurator)
+                                                    zeroheliumkit.freefem.edp     (EDPpreparer: .edp script generation)
+                                                    zeroheliumkit.freefem.runner  (FreeFEM, FreeFEMrunner, run_edp)
+                                                    zeroheliumkit.freefem.results (ResultGatherer)
+    zeroheliumkit.fem.fieldreader     -> split into zeroheliumkit.freefem.results (FreeFemResultParser)
+                                                    zeroheliumkit.analysis.fields (FieldAnalyzer, CouplingConstants, helpers)
+    zeroheliumkit.fem.heliumsurface   -> split into zeroheliumkit.mesh.surface2d  (GMSHmaker2D)
+                                                    zeroheliumkit.freefem.heliumsurface (HeliumSurfaceFreeFEM)
     zeroheliumkit.fem.palacer         -> zeroheliumkit.palace.palacer
-    >>> from zeroheliumkit.mesh import GMSHmaker
-    >>> from zeroheliumkit.freefem import FreeFEM, ExtractConfig
+    >>> from zeroheliumkit.mesh import GMSHmaker, GMSHmaker2D
+    >>> from zeroheliumkit.freefem import FreeFEM, ExtractConfig, FreeFemResultParser
+    >>> from zeroheliumkit.analysis import FieldAnalyzer
+  analysis needs only the core install; freefem no longer needs gmsh
   after updating, reinstall the editable package once: pip install -e .
 - the old module paths above still work in this release, with a FutureWarning, so existing notebooks
   and .pickle designs saved with older versions keep loading (re-save them to store the new paths);
