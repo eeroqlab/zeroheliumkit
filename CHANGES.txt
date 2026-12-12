@@ -158,6 +158,16 @@ Changes
 - the mesh YAML records all settings: extrude, surfaces, pecs, pmcs and mesh_settings, with layer
   names (layer: null where geometry was given), volumes by extrude name and anchors by label
 - docs: gmshfem notebook uses workdir (dump/mesh, dump/heliumsurface, dump/ff)
+- GMSHmaker adds the AutomaticMeshSizeField only with automatic_mesh_size_field.enabled (off by
+  default); an unfinished adaptive-meshing experiment ran on every mesh= build (hard-coded sizes,
+  two extra meshing passes, debug prints, p4est files in the cwd, abort on a 2nd meshing in a
+  process). Meshes again come from the Box/Distance fields only
+- physical volume ids follow the order of the extrude settings (were in set order, which changes
+  with Python's per-process string hashing, so the same config could number DIELECTRIC/METAL/VACUUM
+  differently in another process)
+- tested: two design -> mesh -> FreeFEM chains in parallel processes in different folders write
+  nothing outside them and give the expected results; the same config again gives the same .msh
+  file and capacitances
 
 0.6.1
 ----------------

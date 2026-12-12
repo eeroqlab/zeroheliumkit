@@ -16,21 +16,17 @@ Deferred work. Each entry: what, why it was deferred, where to start.
   `__init__` only storing settings, old behaviour behind a flag for one release.
 
 - [ ] **AutomaticMeshSizeField rework on a gmsh without p4est** (deferred 2026-12-11).
-  With the source-built gmsh 5.0.0 (MPI + p4est), p4est calls MPI_Finalize after the first use,
-  so a second meshing in the same process aborts. Don't work around it (no subprocess meshing,
-  no gmsh patching). When reworking `setup_mesh_fields` in `mesh/builder.py`: remove the
-  hard-coded hmin/hmax/hbulk and the "here0..3" debug prints, make the field optional (now added
-  whenever `mesh=` is given), and extend the repeated-build test in `tests/test_gmsh_session.py`
-  to `mesh=...` (geometry-only now).
-  Also: the field writes debug files into the **current working directory** (`DFG 3D.p4est`,
-  `DFG 3D.data`, `keptEdges.pos`, `medialAxis_toDraw.pos`, `norme.pos`, `nonNorme.pos`,
-  `nodalCurvature.txt`), found 2026-12-12. That breaks R1 (nothing outside workdir) and R8 (two
-  parallel meshings in one cwd write the same files). Never `os.chdir` to fix it; check whether
-  the newer gmsh still writes them or has an option to turn them off. Until then
-  `tests/test_mesh_step.py` runs its meshing subprocess with a scratch cwd.
-  The palace notebook cannot run here until then (2026-12-12): its first meshing aborts in
-  p4est (`p8est_save DFG 3D.p4est`: "Abort: write quadrants" after refining to 134M quadrants)
-  and kills the kernel; its mesh settings are the same as before the Palace rewrite.
+  Not used until reworked: since 2026-12-12 `setup_mesh_fields` adds it only with
+  `automatic_mesh_size_field.enabled: true` (off by default), as before commit 5806861. The
+  experiment from that commit (hard-coded hmin/hmax/hbulk, two extra meshing passes, "here0..3"
+  prints) was removed; see `git show 5806861` for it.
+  With the source-built gmsh 5.0.0 (MPI + p4est) the field breaks when enabled: p4est calls
+  MPI_Finalize after the first use (a second meshing in the same process aborts), it writes
+  debug files into the **current working directory** (`DFG 3D.p4est`, `DFG 3D.data`, `*.pos`,
+  `nodalCurvature.txt`), against R1 and R8, and on the palace notebook it refined to 134M
+  quadrants and aborted ("p8est_save ... write quadrants"). Don't work around these (no
+  subprocess meshing, no gmsh patching, never `os.chdir`); check whether the newer gmsh still
+  writes the files or can turn them off.
 
 - [ ] **GMSHmaker2D writes no gmsh log** (GMSHmaker writes `logs/gmsh_<name>.log`).
   Its build is spread over `__init__`, `create_mesh()` and `finalize()`, so the logger needs a

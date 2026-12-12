@@ -38,7 +38,7 @@ REPEATED_BUILD = textwrap.dedent("""
     import sys
     from pathlib import Path
     from shapely import box
-    from zeroheliumkit.mesh import GMSHmaker, ExtrudeSettings, PECSettings
+    from zeroheliumkit.mesh import GMSHmaker, ExtrudeSettings, PECSettings, MeshSettings, BoxFieldMeshSettings
 
     wafer, trap = box(-10, -10, 10, 10), box(-3, -3, 3, 3)
     for run in ["a", "b"]:
@@ -48,7 +48,8 @@ REPEATED_BUILD = textwrap.dedent("""
             "vacuum": ExtrudeSettings(wafer, 0, 10, "VACUUM", ("trap",)),
         }
         pecs = {"trap": PECSettings(trap, [0], volume=volumes["trap"])}
-        GMSHmaker(extrude=volumes, pecs=pecs, mesh=None,
+        mesh = MeshSettings(fields={"Box": [BoxFieldMeshSettings(2, 1, 4, [-10, 10, -10, 10, -5, 10])]})
+        GMSHmaker(extrude=volumes, pecs=pecs, mesh=mesh,
                   workdir=Path(sys.argv[1]) / run, name="dev")
         print("built", run, flush=True)
 """)
@@ -56,8 +57,6 @@ REPEATED_BUILD = textwrap.dedent("""
 
 def test_gmshmaker_runs_twice_in_one_process(tmp_path):
     # In a subprocess: with an MPI build of gmsh, a regression aborts the whole process.
-    # Geometry only (mesh=None): GMSHmaker's meshing uses AutomaticMeshSizeField, whose p4est
-    # code finalizes MPI itself, so with an MPI gmsh build it works once per process at most.
     proc = subprocess.run([sys.executable, "-c", REPEATED_BUILD, str(tmp_path)],
                           capture_output=True, text=True, timeout=300)
     assert proc.returncode == 0, proc.stdout[-2000:] + proc.stderr[-2000:]
@@ -65,3 +64,4 @@ def test_gmshmaker_runs_twice_in_one_process(tmp_path):
     for run in ["a", "b"]:
         assert (tmp_path / run / "geo" / "dev.geo_unrolled").exists()
         assert (tmp_path / run / "dev.yaml").exists()
+        assert (tmp_path / run / "geo" / "dev.msh").exists()

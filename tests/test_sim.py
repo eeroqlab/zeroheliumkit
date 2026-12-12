@@ -2,10 +2,8 @@
 
 import json
 import os
-import subprocess
-import sys
-import textwrap
 import warnings
+from pathlib import Path
 
 import pytest
 import yaml
@@ -213,38 +211,29 @@ def test_stage_config_may_be_omegaconf(tmp_path):
     assert yaml.safe_load((tmp_path / "design.yaml").read_text())["source"]["params"] == {"gate_length": 3.0}
 
 
-DESIGN_AND_MESH = textwrap.dedent("""
-    import json, sys
-    from pathlib import Path
-    sys.path.insert(0, sys.argv[2])
-    from test_sim import MESH
-    from zeroheliumkit import sim
-    study = Path(sys.argv[1])
-    for stage in ("design", "mesh"):
+def run_chain(study: Path, gate_length: float, freefem_path: str) -> dict:
+    """design -> gmsh_mesh -> freefem_solve in <study>/{design,mesh,freefem}, as simflow runs them."""
+    for stage in ("design", "mesh", "freefem"):
         (study / stage).mkdir(parents=True)
-    sim.design({"builder": "test_sim:make_gates", "params": {"gate_length": 3.0}}, {}, study / "design")
-    print("SUMMARY", json.dumps(sim.gmsh_mesh(MESH, {"design": study / "design"}, study / "mesh")), flush=True)
-""")
+    sim.design({"builder": "test_sim:make_gates", "params": {"gate_length": gate_length}}, {},
+               study / "design")
+    mesh = sim.gmsh_mesh(MESH, {"design": study / "design"}, study / "mesh")
+    solver = {"dielectric_constants": {"DIELECTRIC": 11.7, "VACUUM": 1.0, "METAL": 1.0},
+              "ff_polynomial": 1, "extract_opt": [], "_np": 2, "_executable": freefem_path}
+    return {"mesh": mesh, "freefem": sim.freefem_solve(solver, {"mesh": study / "mesh"}, study / "freefem")}
 
 
 @pytest.mark.freefem
-def test_design_mesh_freefem_chain(tmp_path, freefem_path):
-    # meshing in a subprocess with a scratch cwd: GMSHmaker's AutomaticMeshSizeField (p4est) works
-    # once per process and writes debug files into the cwd (see TODO.md)
+def test_design_mesh_freefem_chain(tmp_path, freefem_path, monkeypatch):
     cwd = tmp_path / "cwd"
     cwd.mkdir()
-    proc = subprocess.run([sys.executable, "-c", DESIGN_AND_MESH, str(tmp_path / "study"), TESTS],
-                          capture_output=True, text=True, timeout=900, cwd=cwd)
-    assert proc.returncode == 0, proc.stdout[-2000:] + proc.stderr[-2000:]
-    mesh_summary = json.loads(next(l for l in proc.stdout.splitlines()
-                                   if l.startswith("SUMMARY ")).removeprefix("SUMMARY "))
+    monkeypatch.chdir(cwd)
+    chain = run_chain(tmp_path / "study", 3.0, freefem_path)
+    mesh_summary, result = chain["mesh"], chain["freefem"]
+    out = tmp_path / "study" / "freefem"
+    assert list(cwd.iterdir()) == []  # nothing written outside the run folders
     assert mesh_summary["n_physical_surfaces"] == 2 and mesh_summary["n_nodes"] > 100
 
-    out = tmp_path / "study" / "freefem"
-    out.mkdir()
-    solver = {"dielectric_constants": {"DIELECTRIC": 11.7, "VACUUM": 1.0, "METAL": 1.0}, "ff_polynomial": 1,
-              "extract_opt": [], "_np": 2, "_executable": freefem_path}
-    result = sim.freefem_solve(solver, {"mesh": tmp_path / "study" / "mesh"}, out)
     assert result["n_electrodes"] == 2
     assert set(result) == {"n_electrodes", "C_gate_gate", "C_gate_res", "C_res_gate", "C_res_res"}
     assert sim.freefem_results({}, {"freefem": out}, None) == result
@@ -295,3 +284,54 @@ def test_layer_names_need_the_design(tmp_path):
     with pytest.raises(KeyError, match="no layer 'bottom' .layers: wafer, top."):
         GMSHmaker(extrude=extrude, pecs=pecs, workdir=tmp_path / "b", design=d)
     assert not (tmp_path / "b").exists()  # found before anything is written
+
+
+# ---------------------------------------------------------------- concurrency and repeatability
+
+def _chain_in_worker(study, gate_length, freefem_path, cwd, barrier):
+    os.chdir(cwd)  # the same cwd for both workers: nothing may be written there
+    barrier.wait()  # both chains start together
+    return run_chain(Path(study), gate_length, freefem_path)
+
+
+@pytest.mark.freefem
+def test_parallel_chains_do_not_interfere_and_rerun_identically(tmp_path, freefem_path, monkeypatch):
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor
+    cwd = tmp_path / "cwd"
+    cwd.mkdir()
+    ctx = multiprocessing.get_context("spawn")
+    with ctx.Manager() as manager, ProcessPoolExecutor(2, mp_context=ctx) as pool:
+        barrier = manager.Barrier(2, timeout=300)
+        jobs = {L: pool.submit(_chain_in_worker, str(tmp_path / f"L{L}"), L, freefem_path, str(cwd), barrier)
+                for L in (2.0, 4.0)}
+        parallel = {L: job.result(timeout=900) for L, job in jobs.items()}
+
+    assert list(cwd.iterdir()) == []
+    for L, chain in parallel.items():
+        run = tmp_path / f"L{L}"
+        assert yaml.safe_load((run / "design" / "design.yaml").read_text())["source"]["params"] == {"gate_length": L}
+        assert (run / "mesh" / "geo" / "device.msh").is_file() and (run / "mesh" / "logs" / "gmsh_device.log").is_file()
+        assert set(chain["freefem"]) == {"n_electrodes", "C_gate_gate", "C_gate_res", "C_res_gate", "C_res_res"}
+    # a longer gate: more capacitance to ground, and the resonator is unchanged in size
+    assert parallel[4.0]["freefem"]["C_gate_gate"] > 1.3 * parallel[2.0]["freefem"]["C_gate_gate"]
+
+    # the same config again, alone and in this process: the same mesh and the same capacitances
+    monkeypatch.chdir(cwd)
+    again = run_chain(tmp_path / "again", 2.0, freefem_path)
+    assert again["mesh"] == parallel[2.0]["mesh"]
+    assert ((tmp_path / "again" / "mesh" / "geo" / "device.msh").read_bytes()
+            == (tmp_path / "L2.0" / "mesh" / "geo" / "device.msh").read_bytes())
+    for key, value in parallel[2.0]["freefem"].items():
+        assert again["freefem"][key] == pytest.approx(value, rel=1e-9)
+
+
+def test_physical_volume_ids_follow_extrude_order(tmp_path):
+    # not a set of names: its order changes with Python's per-process string hashing
+    from zeroheliumkit.mesh import GMSHmaker
+    d = make_gates()
+    extrude, pecs = name_settings(d)
+    GMSHmaker(extrude=extrude, pecs=pecs, workdir=tmp_path, design=d)
+    record = yaml.safe_load((tmp_path / "device.yaml").read_text())
+    assert record["physicalVolumes"] == {"DIELECTRIC": 1, "METAL": 2, "VACUUM": 3}
+    assert record["physicalSurfaces"] == {"gate": 4, "res": 5}

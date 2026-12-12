@@ -34,7 +34,7 @@ def elsewhere(tmp_path, monkeypatch):
 
 
 def build_geometry(**kwargs):
-    """Geometry only (mesh=None): meshing uses p4est, which works once per process at most."""
+    """Geometry only (mesh=None): enough for the folder checks, and fast."""
     wafer, trap = box(-10, -10, 10, 10), box(-3, -3, 3, 3)
     volumes = {
         "wafer":  ExtrudeSettings(wafer, -5, 5, "DIELECTRIC"),

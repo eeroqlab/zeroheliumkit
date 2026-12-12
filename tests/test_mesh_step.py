@@ -1,9 +1,6 @@
 """The mesh step: layer-name config -> GMSHmaker settings -> mesh folder + summary."""
 
 import json
-import subprocess
-import sys
-import textwrap
 from types import MappingProxyType
 
 import pytest
@@ -147,28 +144,12 @@ def test_build_mesh_keeps_the_callers_design_unchanged(tmp_path):
     assert load_design(tmp_path / "device.pickle")["bottom"].polygons.area == pytest.approx(40)
 
 
-MESH_IN_SUBPROCESS = textwrap.dedent("""
-    import json, sys
-    sys.path.insert(0, sys.argv[2])
-    from test_mesh_step import make_device, MESH_CONFIG
-    from zeroheliumkit.mesh import build_mesh
-    print("SUMMARY", json.dumps(build_mesh(make_device(), MESH_CONFIG, sys.argv[1])), flush=True)
-""")
-
-
-def test_build_mesh_returns_mesh_summary(tmp_path):
-    # in a subprocess: GMSHmaker's meshing uses AutomaticMeshSizeField (p4est), once per process
-    import os
-    # AutomaticMeshSizeField writes debug files (DFG 3D.p4est, *.pos) into the cwd: keep them out
-    # of the repository (see TODO.md)
-    cwd = tmp_path / "cwd"
+def test_build_mesh_returns_mesh_summary(tmp_path, monkeypatch):
+    cwd = tmp_path / "cwd"  # meshing writes nothing outside the mesh folder
     cwd.mkdir()
-    proc = subprocess.run([sys.executable, "-c", MESH_IN_SUBPROCESS, str(tmp_path / "mesh"),
-                           os.path.dirname(os.path.abspath(__file__))], capture_output=True,
-                          text=True, timeout=600, cwd=cwd)
-    assert proc.returncode == 0, proc.stdout[-2000:] + proc.stderr[-2000:]
-    line = next(l for l in proc.stdout.splitlines() if l.startswith("SUMMARY "))
-    summary = json.loads(line.removeprefix("SUMMARY "))
+    monkeypatch.chdir(cwd)
+    summary = build_mesh(make_device(), MESH_CONFIG, tmp_path / "mesh")
+    assert list(cwd.iterdir()) == []
 
     assert summary["n_nodes"] > 100 and summary["n_elements"] > 100
     assert 0 < summary["min_size"] < summary["max_size"]

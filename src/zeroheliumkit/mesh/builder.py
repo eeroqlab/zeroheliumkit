@@ -951,7 +951,7 @@ class GMSHmaker():
             if not config.forConstruction:
                 layer_names.append(name)
                 volume_names.append(config.physical_name)
-        unique_names = list(set(volume_names))
+        unique_names = list(dict.fromkeys(volume_names))  # in extrude order: the same ids in every run
         physVolumes_groups = {key: make_group(i + 1) for i, key in enumerate(unique_names)}
 
         # assigning gmshEntities to 'layer' in paramteres
@@ -1004,7 +1004,7 @@ class GMSHmaker():
             else:
                 new_surfaces = config.tags
                 uniques = unique_electrodes[config.linked_to]['tags']
-                combined_without_duplicates = uniques + list(set(new_surfaces) - set(uniques))
+                combined_without_duplicates = uniques + [t for t in dict.fromkeys(new_surfaces) if t not in uniques]
                 unique_electrodes[config.linked_to]['tags'] = combined_without_duplicates
 
         for k, v in unique_electrodes.items():
@@ -1221,16 +1221,17 @@ class GMSHmaker():
 
 
     def setup_mesh_fields(self):
-        # TODO: rework mesh adaptation on a newer gmsh that does not need p4est. With the
-        # current MPI/p4est build, AutomaticMeshSizeField finalizes MPI after its first use, so
-        # a second meshing in the same process aborts it. Also make the field optional and drop
-        # the hardcoded hmin/hmax/hbulk and debug prints below.
+        # TODO: rework mesh adaptation (AutomaticMeshSizeField) on a newer gmsh that does not need
+        # p4est. With the current MPI/p4est build it finalizes MPI after its first use (a second
+        # meshing in the same process aborts) and writes debug files into the cwd, so it runs only
+        # when automatic_mesh_size_field.enabled is set.
         """
         Build and set the background mesh field.
 
         - Iterates over self.mesh.fields (name -> config)
         - For each recognized field name, calls the corresponding builder
         (e.g., self.make_box_field_mesh).
+        - Adds the AutomaticMeshSizeField if ``automatic_mesh_size_field.enabled`` (off by default).
         - If multiple fields are created, combines them with a "Min" field.
         - Sets the resulting field as the background mesh.
         """
@@ -1244,41 +1245,17 @@ class GMSHmaker():
                 case _:
                     print(f"Mesh field '{mesh_field_name}' is not recognized.")
 
-        hmin = 0.4
-        hmax = 6.0
-        hbulk = 5.0
-        print("here0")
-        # Pass 1: bootstrap surface mesh from Box/Distance fields
+        if self.mesh.automatic_mesh_size_field and self.mesh.automatic_mesh_size_field.enabled:
+            field_ids.append(self.make_automatic_mesh_size_field(dim=self.mesh.dim))
+
+        if not field_ids:
+            return
+
         minimum = gmsh.model.mesh.field.add("Min")
         gmsh.model.mesh.field.setNumbers(minimum, "FieldsList", field_ids)
         gmsh.model.mesh.field.setAsBackgroundMesh(minimum)
-        gmsh.option.setNumber("Mesh.MeshSizeExtendFromBoundary", 0)
-        gmsh.option.setNumber("Mesh.MeshSizeFromPoints", 0)
-        gmsh.option.setNumber("Mesh.MeshSizeFromCurvature", 20)
-        gmsh.model.mesh.generate(2)
-        print("here1")
-
-        # Create + fully configure the automatic field (every option change re-arms updateNeeded,
-        # so set ALL options before the computation is triggered)
-        auto = gmsh.model.mesh.field.add("AutomaticMeshSizeField")
-        for k, v in dict(hMin=hmin, hMax=hmax, hBulk=hbulk, nPointsPerCircle=20,
-                        nPointsPerGap=4, gradation=1.3, features=1, smoothing=1).items():
-            gmsh.model.mesh.field.setNumber(auto, k, v)
-        gmsh.model.mesh.field.setNumbers(minimum, "FieldsList", field_ids + [auto])
-
-        # Trigger the octree computation while the surface mesh exists
-        gmsh.option.setNumber("Mesh.Algorithm3D", 1)       # cheap Delaunay
-        gmsh.option.setNumber("Mesh.MeshSizeFactor", 5)      # throwaway tets ~5x coarser
-        gmsh.model.mesh.generate(3)
-        print("here2")
-
-        # Pass 2: re-mesh everything with the cached octree
-        gmsh.model.mesh.clear()
-        gmsh.option.setNumber("Mesh.MeshSizeFactor", 1)
-        gmsh.option.setNumber("Mesh.MeshSizeFromCurvature", 0)
-
         gmsh.model.occ.synchronize()
-        print("here3")
+
 
     def create_geo(self):
         write_geo_unrolled(self.save.with_suffix(".geo_unrolled"))
