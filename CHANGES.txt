@@ -134,6 +134,29 @@ Changes
     vacuum and dielectric permittivities on swapped attribute numbers)
 - available_cores and the mesh-config lookup moved to zeroheliumkit._steps (shared by all steps;
   still importable from their old places)
+- electrodes chosen by anchor: PECSettings("top", at="gate", z=0) with GMSHmaker(design=d), or in a mesh
+  config pecs: {gate: {layer: top, at: gate, volume: metal}}. at= takes anchor labels, Anchor
+  objects or (x, y) points; the polygon containing each is the electrode. Anchors move with the
+  design, so sweeps that reorder a layer's polygons keep the right electrodes. indices= still works
+  (exactly one of the two). GMSHmaker checks electrodes chosen by anchor: two electrodes in the
+  same polygon (touching after a design change) raise, polygons of their layer that belong to no
+  electrode warn
+- design step: zeroheliumkit.design.build_design({"builder": "mypkg.devices:make_trap",
+  "params": {...}} or {"pickle": path}, workdir) writes design.pickle, design.yaml (source, params,
+  SHA-256 of the builder's source file / the pickle, layers, anchors, versions) and design.png
+- zeroheliumkit.sim: stage functions with simflow's signature stage(cfg, inputs, out) -> scalars:
+  design, gmsh_mesh, freefem_solve, freefem_results, palace_solve, palace_results (and
+  tool_versions). Execution keys _np, _nt, _launcher, _launcher_args, _executable, _timeout,
+  _retry, _quiet become arguments; ZHK does not import simflow
+- mesh configs (settings_from_config / build_mesh) ignore keys starting with "_"
+- layers by name: ExtrudeSettings, SurfaceSettings and PECSettings take a layer name as well as
+  geometry, DistanceFieldMeshSettings "skeletone" or a layer name (its outlines); GMSHmaker(design=...)
+  (a Structure, a dict of layers or a .pickle path) looks them up, and anchor labels in
+  PECSettings(at=...). Names and anchors are checked before anything is written.
+  >>> ExtrudeSettings("wafer", -5, 5, "DIELECTRIC"); GMSHmaker(extrude=..., pecs=..., design=d, workdir=...)
+  settings_from_config keeps the names (GMSHmaker resolves them); geometry objects work as before
+- the mesh YAML records all settings: extrude, surfaces, pecs, pmcs and mesh_settings, with layer
+  names (layer: null where geometry was given), volumes by extrude name and anchors by label
 - docs: gmshfem notebook uses workdir (dump/mesh, dump/heliumsurface, dump/ff)
 
 0.6.1

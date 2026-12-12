@@ -11,13 +11,15 @@ import gmsh
 import sys, os, yaml, warnings, copy
 import numpy as np
 
-from shapely import Polygon, MultiPolygon, LineString, MultiLineString, get_coordinates, point_on_surface
+from shapely import Polygon, MultiPolygon, LineString, MultiLineString, Point, get_coordinates, point_on_surface
 from alive_progress import alive_it
-from dataclasses import dataclass, field, asdict
+from dataclasses import dataclass, field, fields, asdict
+from collections.abc import Mapping
 from tabulate import tabulate
 from pathlib import Path
 
-from ..design import Layer
+from ..design import Layer, Anchor, MultiAnchor
+from ..design.importing import Reader_Pickle
 from .session import start_gmsh_session, end_gmsh_session, write_geo_unrolled
 from .._workdir import check_overwrite, warn_cwd_fallback, relative_posix
 from ..provenance import tool_versions
@@ -54,6 +56,54 @@ def custom_dict_factory(data):
     return {k: v for (k, v) in data if k != "geometry"}
 
 
+def load_design(design):
+    """
+    The design to mesh: a Structure/Entity or a dict of layers as is, a ``.pickle`` path
+    (written by ``Structure.export_pickle``) loaded into a dict of layers.
+    """
+    if isinstance(design, (str, Path)):
+        path = Path(design)
+        if not path.is_file():
+            raise FileNotFoundError(f"design file not found: {path}")
+        layers = Reader_Pickle(str(path)).geometries
+        if not layers:
+            raise ValueError(f"could not read a design from {path}")
+        return layers
+    return design
+
+
+def design_layers(design) -> list[str]:
+    """The layer names of a design (Structure/Entity or dict of layers)."""
+    if isinstance(design, Mapping):
+        return [k for k, v in design.items() if isinstance(v, (Layer, Polygon, MultiPolygon))]
+    return list(getattr(design, "layers", []))
+
+
+def design_polygons(design, layer: str):
+    """The polygons of a design's layer."""
+    if layer not in design_layers(design):
+        raise KeyError(f"the design has no layer {layer!r} (layers: "
+                       f"{', '.join(design_layers(design)) or 'none'})")
+    item = design[layer] if isinstance(design, Mapping) else getattr(design, layer)
+    return item.polygons if hasattr(item, "polygons") else item
+
+
+def design_lines(design, name: str):
+    """``"skeletone"``: the design's skeleton lines; a layer name: the outlines of its polygons."""
+    if name == "skeletone":
+        skeletone = (design.get("skeletone") if isinstance(design, Mapping)
+                     else getattr(design, "skeletone", None))
+        if skeletone is None:
+            raise KeyError("the design has no skeletone")
+        return skeletone.lines
+    return design_polygons(design, name).boundary
+
+
+def design_anchors(design) -> MultiAnchor | None:
+    """The design's anchors (None if it has none)."""
+    return design.get("anchors") if isinstance(design, Mapping) else getattr(design, "anchors", None)
+
+
 def mesh_summary(dim: int) -> dict:
     """
     Size of the current gmsh mesh: node and element counts, the shortest and longest element
@@ -78,7 +128,8 @@ class ExtrudeSettings:
     Settings for the extrusion process.
 
     Args:
-        geometry (Polygon | MultiPolygon): Geometry to be extruded.
+        geometry (str | Polygon | MultiPolygon | Layer): Geometry to be extruded, or the name of a
+            layer of the design given to GMSHmaker.
         z (float): Z-coordinate or position of the layer.
         d (float): Thickness of the layer.
         physical_name (str): Physical name associated with the layer.
@@ -86,7 +137,7 @@ class ExtrudeSettings:
             Defaults to None.
         forConstruction (bool, optional): Flag indicating if the layer is for construction purposes. Defaults to False.
     """
-    geometry: Polygon | MultiPolygon | Layer
+    geometry: str | Polygon | MultiPolygon | Layer
     z_base: float = 0.0
     height: float = 1.0
     physical_name: str = "DIELECTRIC"
@@ -104,11 +155,12 @@ class SurfaceSettings:
     Settings for defining additional surfaces on the volumes.
 
     Args:
-        geometry (Polygon | MultiPolygon): Geometry of the surface.
+        geometry (str | Polygon | MultiPolygon | Layer): Geometry of the surface, or the name of a
+            layer of the design given to GMSHmaker.
         z (float): Z-coordinate of the surface.
         index (list[int], optional): List of polygon indices associated with the surface. Defaults to an empty list. Not user defined.
     """
-    geometry: Polygon | MultiPolygon | Layer
+    geometry: str | Polygon | MultiPolygon | Layer
     z: float
     index: list[int] = field(init=False, default_factory=list)
 
@@ -120,41 +172,134 @@ class SurfaceSettings:
 @dataclass
 class PECSettings:
     """
-    Settings for defining Perfect Electric Conductor (PEC) boundaries.
+    Settings for defining Perfect Electric Conductor (PEC) boundaries: the electrodes.
+
+    The electrode's polygons are chosen from ``geometry`` either by their index (``indices``) or
+    by anchors inside them (``at``), exactly one of the two. Anchors move with the design, so
+    ``at`` keeps pointing at the same electrode when a design change reorders the polygons.
 
     Args:
-        geometry (Polygon | MultiPolygon): Geometry of the PEC boundary.
-        indices (list[int]): List of polygon indices associated with the PEC boundary.
-        volume (str, optional): Volume identifier associated with the PEC boundary. Defaults to None.
+        geometry (str | Polygon | MultiPolygon | Layer): The layer (or its polygons) the electrode
+            is in; a layer name refers to the design given to GMSHmaker.
+        indices (list[int], optional): Indices of the electrode's polygons in ``geometry``.
+        volume (ExtrudeSettings, optional): Volume identifier associated with the PEC boundary. Defaults to None.
         z (float, optional): Z-coordinate of the PEC boundary. Defaults to None.
         linked_to (str, optional): Identifier of another entity this PEC boundary is linked to. Defaults to None.
+        at (list, optional): Anchors inside the electrode's polygons: anchor labels (looked up in
+            the anchors of the design given to GMSHmaker), Anchor objects or (x, y) points. A
+            single one may be given without a list.
         group_id (int, optional): Group ID for the PEC boundary. Automatically assigned. Not user defined.
         tags (list[int], optional): List of tags associated with the PEC boundary. Automatically assigned. Not user defined.
-        prepared_polygons (list[Polygon], optional): List of prepared polygons for the PEC boundary. Automatically assigned. Not user defined.
+        prepared_polygons (list[Polygon], optional): The electrode's polygons. Automatically assigned
+            (when created, or by GMSHmaker if they depend on the design). Not user defined.
+        markers (list[str], optional): The anchor (or index) that selected each prepared polygon. Automatically assigned. Not user defined.
     """
-    geometry: Polygon | MultiPolygon | Layer
-    indices: list[int]
+    geometry: str | Polygon | MultiPolygon | Layer
+    indices: list[int] = None
     volume: ExtrudeSettings = None
     z: float = None
     linked_to: str = None
+    at: list = None
     group_id: int = field(init=False, default_factory=int)
     tags: list[int] = field(init=False, default_factory=list)
     prepared_polygons: list[Polygon] = field(init=False, default_factory=list)
+    markers: list[str] = field(init=False, default_factory=list)
 
     def __post_init__(self):
         if isinstance(self.geometry, Layer):
             self.geometry = self.geometry.polygons
         if (self.z is not None) and (self.volume is not None):
             raise ValueError("PECSettings: Only one of 'z' or 'volume' should be provided initially.")
-        for id in self.indices:
-            if isinstance(self.geometry, MultiPolygon):
-                self.prepared_polygons.append(self.geometry.geoms[id])
-            elif isinstance(self.geometry, Polygon):
-                self.prepared_polygons.append(self.geometry)
-            else:
-                raise TypeError("PECSettings: 'geometry' must be a Polygon or MultiPolygon.")
+        if (self.indices is None) == (self.at is None):
+            raise ValueError("PECSettings: give exactly one of 'indices' or 'at'.")
+        if not isinstance(self.geometry, (str, Polygon, MultiPolygon)):
+            raise TypeError("PECSettings: 'geometry' must be a layer name, Polygon or MultiPolygon.")
+        if self.at is not None and not (isinstance(self.at, (list, tuple)) and not _is_xy(self.at)):
+            self.at = [self.at]
         if self.volume:
             self.z = self.volume.z_base + self.volume.height/2  # center z-coordinate of the volume
+        if not self.needs_design:
+            self.select()
+
+    @property
+    def needs_design(self) -> bool:
+        """Whether choosing the polygons needs the design (a layer name or anchor labels)."""
+        return isinstance(self.geometry, str) or any(isinstance(m, str) for m in self.at or [])
+
+    def select(self, anchors: MultiAnchor = None) -> None:
+        """Chooses the electrode's polygons from ``geometry`` (polygons, not a layer name)."""
+        polygons = list(self.geometry.geoms) if isinstance(self.geometry, MultiPolygon) else [self.geometry]
+        self.prepared_polygons, self.markers = [], []
+        if self.indices is not None:
+            for id in self.indices:
+                self.prepared_polygons.append(polygons[id] if isinstance(self.geometry, MultiPolygon)
+                                              else self.geometry)
+                self.markers.append(f"index {id}")
+            return
+        for marker in self.at:
+            label, point = _anchor_point(marker, anchors)
+            inside = [poly for poly in polygons if poly.contains(point)]
+            if not inside:
+                raise ValueError(f"PECSettings: anchor {label} at ({point.x:g}, {point.y:g}) is "
+                                 f"not inside any polygon of the layer (outside it, or on an edge)")
+            if not any(inside[0].equals(p) for p in self.prepared_polygons):
+                self.prepared_polygons.append(inside[0])
+                self.markers.append(label)
+
+
+def _anchor_point(marker, anchors: MultiAnchor = None) -> tuple:
+    if isinstance(marker, str):
+        if anchors is None:
+            raise ValueError(f"PECSettings: anchor '{marker}' is given by label, so GMSHmaker "
+                             f"needs design= (with anchors) to look it up")
+        if not anchors.has_label(marker):
+            raise ValueError(f"PECSettings: the design has no anchor '{marker}' "
+                             f"(anchors: {', '.join(map(str, anchors.labels)) or 'none'})")
+        return f"'{marker}'", anchors[marker].point
+    if isinstance(marker, Anchor):
+        return f"'{marker.label}'", marker.point
+    point = marker if isinstance(marker, Point) else Point(*marker)
+    return f"({point.x:g}, {point.y:g})", point
+
+
+def _is_xy(value) -> bool:
+    """A single (x, y) point rather than a list of markers."""
+    return len(value) == 2 and all(isinstance(v, (int, float)) for v in value)
+
+
+def _linked(pecs: dict, a: str, b: str) -> bool:
+    la, lb = pecs[a].linked_to, pecs[b].linked_to
+    return la == b or lb == a or (la is not None and la == lb)
+
+
+def check_electrodes(pecs: dict) -> None:
+    """
+    Checks the electrodes chosen with anchors (``PECSettings.at``) on the same layer and height:
+    two electrodes in one polygon (e.g. a longer gate now touching its neighbour) is an error;
+    polygons of the layer that no electrode uses (e.g. an electrode split in two) give a warning.
+    """
+    groups = {}
+    for name, pec in pecs.items():
+        if pec.at is not None:
+            groups.setdefault((id(pec.geometry), pec.z, id(pec.volume)), []).append(name)
+    for names in groups.values():
+        seen = []  # (electrode, anchor, polygon)
+        for name in names:
+            pec = pecs[name]
+            for poly, marker in zip(pec.prepared_polygons, pec.markers):
+                for other, other_marker, other_poly in seen:
+                    if other != name and not _linked(pecs, name, other) and poly.equals(other_poly):
+                        raise ValueError(
+                            f"electrodes '{other}' (anchor {other_marker}) and '{name}' (anchor "
+                            f"{marker}) are the same polygon: they touch or overlap in the design")
+                seen.append((name, marker, poly))
+        geometry = pecs[names[0]].geometry
+        polygons = list(geometry.geoms) if isinstance(geometry, MultiPolygon) else [geometry]
+        unused = [p for p in polygons if not any(p.equals(poly) for _, _, poly in seen)]
+        if unused:
+            spots = ", ".join(f"({p.x:g}, {p.y:g})" for p in map(point_on_surface, unused))
+            warnings.warn(f"electrodes {', '.join(names)}: {len(unused)} polygon(s) of their layer "
+                          f"belong to no electrode, at {spots}", stacklevel=3)
 
 
 @dataclass
@@ -235,7 +380,14 @@ class BoxFieldMeshSettings:
 
 @dataclass
 class DistanceFieldMeshSettings:
-    geometry: LineString | MultiLineString
+    """
+    A distance (threshold) mesh field around lines.
+
+    Args:
+        geometry (str | LineString | MultiLineString): The lines; ``"skeletone"`` (the design's
+            skeleton) or a layer name (its outlines) refer to the design given to GMSHmaker.
+    """
+    geometry: str | LineString | MultiLineString
     base_z: float
     sampling: int
     SizeMin: float
@@ -244,7 +396,7 @@ class DistanceFieldMeshSettings:
     DistMax: float
 
     def __post_init__(self):
-        self.lines = ensure_linestring_list(self.geometry)
+        self.lines = None if isinstance(self.geometry, str) else ensure_linestring_list(self.geometry)
 
 @dataclass
 class FixedFieldMeshSettings:
@@ -258,6 +410,87 @@ class BuildPlan:
     build_2: list[str] = field(default_factory=list)
     build_3: list[tuple[str, list]] = field(default_factory=list)
     build_4: list[tuple[str, list]] = field(default_factory=list)
+
+
+def resolve_settings(design, extrude: dict, surfaces: dict = None, pecs: dict = None,
+                     mesh: "MeshSettings" = None) -> None:
+    """
+    Replaces layer names in the settings by the design's polygons (lines for distance fields) and
+    chooses the electrodes' polygons, in place. ``design`` may be None if no setting names a layer
+    or an anchor label.
+    """
+    def polygons(kind: str, name: str, layer: str):
+        if design is None:
+            raise ValueError(f"{kind} '{name}' names layer '{layer}', so GMSHmaker needs design=")
+        return design_polygons(design, layer)
+
+    for name, s in extrude.items():
+        if isinstance(s.geometry, str):
+            s.geometry = polygons("ExtrudeSettings", name, s.geometry)
+    for name, s in (surfaces or {}).items():
+        if isinstance(s.geometry, str):
+            s.geometry = polygons("SurfaceSettings", name, s.geometry)
+    for name, s in (pecs or {}).items():
+        if s.needs_design:
+            if isinstance(s.geometry, str):
+                s.geometry = polygons("PECSettings", name, s.geometry)
+            s.select(design_anchors(design) if design is not None else None)
+    for kind, configs in (mesh.fields.items() if mesh is not None else []):
+        for s in configs:
+            if isinstance(getattr(s, "geometry", None), str):
+                if design is None:
+                    raise ValueError(f"{kind} mesh field lines '{s.geometry}' need design=")
+                s.geometry = design_lines(design, s.geometry)
+                s.lines = ensure_linestring_list(s.geometry)
+
+
+def settings_record(extrude: dict, surfaces: dict = None, pecs: dict = None, pmcs: dict = None,
+                    mesh: "MeshSettings" = None) -> dict:
+    """
+    The settings as plain data for the mesh YAML: layer names as given (``layer``/``lines``;
+    None where geometry was given directly), volumes by their extrude name, anchors by label.
+    """
+    volume_names = {id(v): k for k, v in extrude.items()}
+
+    def value(v):
+        if isinstance(v, ExtrudeSettings):
+            return volume_names.get(id(v))
+        if isinstance(v, Anchor):
+            return v.label
+        if isinstance(v, Point):
+            return [v.x, v.y]
+        if isinstance(v, np.ndarray):
+            return v.tolist()
+        if isinstance(v, np.generic):
+            return v.item()
+        if isinstance(v, (list, tuple)):
+            return [value(x) for x in v]
+        if isinstance(v, dict):
+            return {k: value(x) for k, x in v.items()}
+        if hasattr(v, "__dataclass_fields__"):
+            return record(v)
+        return v
+
+    def record(obj):
+        out = {}
+        for f in fields(obj):
+            if not f.init:
+                continue
+            v = getattr(obj, f.name)
+            if f.name == "geometry":
+                key = "lines" if isinstance(obj, DistanceFieldMeshSettings) else "layer"
+                out[key] = v if isinstance(v, str) else None
+            else:
+                out[f.name] = value(v)
+        if isinstance(obj, PECSettings) and obj.volume is not None:
+            out["z"] = None  # computed from the volume; giving both is an error
+        return out
+
+    return {"extrude": {k: record(v) for k, v in extrude.items()},
+            "surfaces": {k: record(v) for k, v in (surfaces or {}).items()},
+            "pecs": {k: record(v) for k, v in (pecs or {}).items()},
+            "pmcs": {k: record(v) for k, v in (pmcs or {}).items()},
+            "mesh_settings": record(mesh) if mesh is not None else None}
 
 
 #---------------------------------------------
@@ -282,6 +515,9 @@ class GMSHmaker():
         overwrite (bool, optional): write over existing outputs. If False, existing outputs raise
             FileExistsError. Defaults to False with ``workdir``, True with ``save`` or no workdir
             (the pre-0.6.2 behaviour).
+        design (Structure | Entity | dict | str | Path, optional): The design, or a ``.pickle`` of
+            it. Needed when settings name layers (``ExtrudeSettings("wafer", ...)``), anchors
+            (``PECSettings(..., at="gate")``) or ``"skeletone"`` instead of giving geometry.
     """
 
     def __init__(self,
@@ -295,12 +531,18 @@ class GMSHmaker():
                  debug_mode: bool=False,
                  workdir: str | Path=None,
                  name: str="device",
-                 overwrite: bool=None):
+                 overwrite: bool=None,
+                 design=None):
         
         # work on copies: the build fills in tags and group ids, and the caller's settings must
         # not change (one deepcopy keeps links such as PECSettings.volume -> ExtrudeSettings)
+        self.given = (extrude, surfaces, pecs, pmcs, mesh)  # recorded in <name>.yaml
         self.extrude, self.surfaces, self.pecs, self.pmcs, self.mesh = \
             copy.deepcopy((extrude, surfaces, pecs, pmcs, mesh))
+        resolve_settings(load_design(design) if design is not None else None,
+                         self.extrude, self.surfaces, self.pecs, self.mesh)
+        if self.pecs:
+            check_electrodes(self.pecs)
         self.summary = {}
 
         self.settings_initialize()
@@ -1147,7 +1389,7 @@ class GMSHmaker():
         gmsh_config ={
             'savedir': str(self.workdir),  # pre-0.6.2 readers; not read by ZHK any more
             'meshfile': relative_posix(self.save.with_suffix(".msh"), self.workdir),
-            'extrude': {k: asdict(v, dict_factory=custom_dict_factory) for (k, v) in self.extrude.items()},
+            **settings_record(*self.given),
             'physicalSurfaces': phys_surfaces,
             'physicalVolumes': {k: v.get('group_id') for (k, v) in self.physicalVolumes.items()},
             'summary': self.summary,

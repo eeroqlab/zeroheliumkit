@@ -4,12 +4,11 @@ Deferred work. Each entry: what, why it was deferred, where to start.
 
 ## Mesh
 
-- [ ] **Electrode / polygon selection by name instead of index.**
-  `PECSettings(geometry, indices=[0])`, `SurfaceSettings`, `PMCSettings` pick polygons by their
-  index in the layer. The order follows the geometry operations, so indices silently point at a
-  different polygon after a design change. Option: name electrodes in the design (one layer per
-  electrode, or anchors/labels on polygons) and select by name.
-  Start: `mesh/builder.py` (`create_PhysicalSurfaces`), `design/core.py` (Layer).
+- [ ] **Surfaces and PMCs by anchor too.** Electrodes (`PECSettings`) can be chosen with `at=`
+  anchors since step 6 (2026-12-12); `SurfaceSettings` still takes whole layers and `PMCSettings`
+  volumes, which is fine for now. Revisit if a sweep needs a single polygon there.
+  Also consider a separate `Entity.labels` collection if electrode anchors clutter routing anchors
+  (every transform method would have to handle it).
 
 - [ ] **GMSHmaker does all its work in `__init__`.**
   Construction builds the geometry, meshes and writes files. Kept because every notebook relies
@@ -70,7 +69,16 @@ Deferred work. Each entry: what, why it was deferred, where to start.
 
 ## simflow integration
 
-- [ ] **Check where simflow puts its temporary `out` folders** before writing the adapters.
-  Run folders reference the mesh folder relatively (`../mesh/...`); that survives the rename only
-  if the temporary folder has the same depth as the final one. Otherwise copy the mesh into the
-  solve folder. Also note `freefem_relpath` resolves symlinks.
+- [x] **simflow's temporary `out` folders** (checked 2026-12-12): `<run>/.<stage>.tmp`, renamed to
+  `<run>/<stage>`, the same depth, so the `../mesh/...` paths in run folders hold; cached stages
+  are symlinks, which ZHK's relative paths do not resolve. Recheck when simflow changes.
+  Also note `freefem_relpath` resolves symlinks.
+
+- [ ] **simflow cache keys don't see code or file changes** (2026-12-12): a stage key is its name,
+  `version`, hashed config and upstream keys. A changed design builder or a rewritten pickle keeps
+  the old results unless `version` is bumped. ZHK records `builder_sha256` / `pickle_sha256` in
+  `design.yaml` so stale results can be found. Fix belongs in simflow: hash the builder's module
+  (or declared code files) and input files into the key.
+
+- [ ] **Better error for a missing dielectric constant in FreeFEM** — `dielectric_constants` without
+  an entry for a volume (e.g. METAL) fails with a bare `KeyError: 'METAL'` deep in `edp.py`.

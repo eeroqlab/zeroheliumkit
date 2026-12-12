@@ -1,5 +1,6 @@
 from .anchors import Anchor, MultiAnchor, Skeletone, Layer
 from .core import Entity, Structure
+from .step import build_design
 from .supercore import SuperStructure, ContinuousLineBuilder, RoutingConfig, ObjsAlongConfig, GeomCollection
 
 from .geometries import (StraightLine, ArbitraryLine, Taper, Fillet,
@@ -23,5 +24,6 @@ __all__ = [
     "StraightLine", "ArbitraryLine", "Taper", "MicroChannels",
     "SpiralInductor", "IDC", "Fillet", "CircleSegment", "Ring", "RingSector",
     "LineExtrudedRectangle", "CornerRounder",
-    "RoutingConfig", "ObjsAlongConfig"
+    "RoutingConfig", "ObjsAlongConfig",
+    "build_design",
     ]

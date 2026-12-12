@@ -13,7 +13,7 @@ from shapely import MultiLineString
 from zeroheliumkit import Structure, Layer, Rectangle, Square
 from zeroheliumkit.mesh import (GMSHmaker, PECSettings, ExtrudeSettings, build_mesh,
                                 settings_from_config)
-from zeroheliumkit.mesh.builder import DistanceFieldMeshSettings
+from zeroheliumkit.mesh.builder import DistanceFieldMeshSettings, load_design, resolve_settings
 
 
 def make_device() -> Structure:
@@ -44,9 +44,22 @@ MESH_CONFIG = GEOMETRY_CONFIG | {"mesh": {
 # config -> settings
 # ---------------------------------------------------------
 
+def resolved(design, config) -> dict:
+    """The settings from a config, with the layer names resolved as GMSHmaker(design=...) does."""
+    s = settings_from_config(design, config)
+    resolve_settings(load_design(design), s["extrude"], s["surfaces"], s["pecs"], s["mesh"])
+    return s
+
+
+def test_settings_from_config_keep_layer_names():
+    s = settings_from_config(None, MESH_CONFIG)
+    assert s["extrude"]["trap"].geometry == "bottom" and s["pecs"]["trap"].geometry == "bottom"
+    assert s["pecs"]["trap"].prepared_polygons == []  # chosen by GMSHmaker, from the design
+
+
 def test_settings_from_config_uses_layers_by_name():
     device = make_device()
-    s = settings_from_config(device, GEOMETRY_CONFIG)
+    s = resolved(device, GEOMETRY_CONFIG)
 
     assert s["extrude"]["trap"].geometry.equals(device.bottom.polygons)
     assert s["extrude"]["vacuum"].cut == ("trap",)
@@ -59,11 +72,10 @@ def test_settings_from_config_uses_layers_by_name():
 def test_settings_from_any_mapping_and_pickled_design(tmp_path):
     device = make_device()
     device.export_pickle(str(tmp_path / "dev"))
-    from zeroheliumkit.mesh.step import load_design
     layers = load_design(tmp_path / "dev.pickle")  # a dict, as Reader_Pickle gives it
 
     frozen = MappingProxyType({k: MappingProxyType(v) for k, v in MESH_CONFIG.items()})  # like OmegaConf
-    s = settings_from_config(layers, frozen)
+    s = resolved(layers, frozen)
     assert s["extrude"]["wafer"].geometry.area == pytest.approx(400)
     assert s["mesh"].fields["Box"][0].box == [-10, 10, -10, 10, -5, 10]
 
@@ -73,7 +85,7 @@ def test_distance_field_lines_from_skeletone_or_layer():
         {"lines": "skeletone", "base_z": 0, "sampling": 10, "SizeMin": 1, "SizeMax": 4, "DistMin": 1, "DistMax": 2},
         {"lines": "bottom", "base_z": 0, "sampling": 10, "SizeMin": 1, "SizeMax": 4, "DistMin": 1, "DistMax": 2},
     ]}}}
-    d1, d2 = settings_from_config(make_device(), cfg)["mesh"].fields["Distance"]
+    d1, d2 = resolved(make_device(), cfg)["mesh"].fields["Distance"]
     assert isinstance(d1, DistanceFieldMeshSettings)
     assert d1.geometry.length == pytest.approx(10)
     assert d2.geometry.length == pytest.approx(4 * 6 + 4 * 2)  # outlines of both polygons

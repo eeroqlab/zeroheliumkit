@@ -1,0 +1,297 @@
+"""Step 6: electrodes chosen by anchor, the design step, and the stage functions in zeroheliumkit.sim."""
+
+import json
+import os
+import subprocess
+import sys
+import textwrap
+import warnings
+
+import pytest
+import yaml
+
+from zeroheliumkit import Anchor, Layer, Rectangle, Square, Structure
+from zeroheliumkit import sim
+from zeroheliumkit.design import build_design
+from zeroheliumkit.mesh import build_mesh, settings_from_config
+from zeroheliumkit.mesh.builder import PECSettings, check_electrodes, load_design, resolve_settings
+
+TESTS = os.path.dirname(os.path.abspath(__file__))
+
+
+def make_gates(gate_length: float = 2.0, gap: float = 1.0) -> Structure:
+    """Two electrodes in one layer: 'gate' (its length swept) and 'res', with an anchor in each."""
+    d = Structure()
+    d.add(Layer("wafer", Square(20)))
+    gate_x = -gate_length / 2 - gap / 2
+    d.add(Layer("top", Rectangle(gate_length, 4, (gate_x, 0))))
+    d.top.add(Rectangle(4, 4, (2 + gap / 2, 0)))
+    d.anchors.add([Anchor((gate_x, 0), 0, "gate"), Anchor((2 + gap / 2, 0), 0, "res")])
+    return d
+
+
+GEOMETRY = {
+    "extrude": {
+        "wafer":  {"layer": "wafer", "z_base": -4, "height": 4,   "physical_name": "DIELECTRIC"},
+        "metal":  {"layer": "top",   "z_base": 0,  "height": 0.2, "physical_name": "METAL"},
+        "vacuum": {"layer": "wafer", "z_base": 0,  "height": 6,   "physical_name": "VACUUM",
+                   "cut": ["metal"]},
+    },
+    "pecs": {"gate": {"layer": "top", "at": "gate", "volume": "metal"},
+             "res":  {"layer": "top", "at": ["res"], "volume": "metal"}},
+}
+MESH = GEOMETRY | {"mesh": {"dim": 3, "fields": {"Box": [
+    {"Thickness": 4, "VIn": 0.8, "VOut": 3.0, "box": [-10, 10, -10, 10, -4, 6]}]}}}
+
+
+# ---------------------------------------------------------------- electrodes by anchor
+
+def pec_at(design, at, **kwargs) -> PECSettings:
+    pec = PECSettings(design.top, at=at, z=0, **kwargs)
+    pec.select(design.anchors)
+    return pec
+
+
+def test_pec_at_anchor_label_object_or_point():
+    d = make_gates()
+    gate = d.top.polygons.geoms[0]
+    for at in ("gate", ["gate"], d.anchors["gate"], (-1.5, 0)):
+        pec = PECSettings(d.top, at=at, z=0)
+        if pec.needs_design:  # labels: chosen with the design's anchors, as GMSHmaker does
+            assert pec.prepared_polygons == []
+            pec.select(d.anchors)
+        assert len(pec.prepared_polygons) == 1 and pec.prepared_polygons[0].equals(gate)
+    both = pec_at(d, ["gate", "res"])
+    assert both.markers == ["'gate'", "'res'"]
+    assert PECSettings("top", at="gate", z=0).needs_design
+    assert PECSettings(d.top, [1], z=0).prepared_polygons[0].equals(d.top.polygons.geoms[1])
+
+
+def test_pec_at_errors():
+    d = make_gates()
+    d.anchors.add(Anchor((9, 9), 0, "outside"))
+    with pytest.raises(ValueError, match="no anchor 'gat' .anchors: gate, res, outside"):
+        pec_at(d, "gat")
+    with pytest.raises(ValueError, match="anchor 'outside' at .9, 9. is not inside any polygon"):
+        pec_at(d, "outside")
+    with pytest.raises(ValueError, match="needs design= .with anchors."):
+        PECSettings(d.top, at="gate", z=0).select(None)
+    with pytest.raises(ValueError, match="exactly one of 'indices' or 'at'"):
+        PECSettings(d.top, [0], at="gate", z=0)
+    with pytest.raises(ValueError, match="exactly one of 'indices' or 'at'"):
+        PECSettings(d.top, z=0)
+
+
+def test_touching_electrodes_are_an_error_and_unused_polygons_a_warning():
+    d = make_gates(gate_length=2.0, gap=1.0)
+    pecs = {name: pec_at(d, name) for name in ("gate", "res")}
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        check_electrodes(pecs)  # fine
+
+    longer = make_gates(gate_length=2.0, gap=1.0)
+    longer.top.add(Rectangle(1.2, 1, (0, 0)))  # the gate now reaches the other electrode
+    pecs = {name: pec_at(longer, name) for name in ("gate", "res")}
+    with pytest.raises(ValueError, match="electrodes 'gate' .anchor 'gate'. and 'res' .anchor "
+                                         "'res'. are the same polygon"):
+        check_electrodes(pecs)
+    pecs["res"].linked_to = "gate"  # deliberately one electrode: fine
+    check_electrodes(pecs)
+
+    with pytest.warns(UserWarning, match="electrodes gate: 1 polygon.s. of their layer belong to "
+                                         "no electrode, at"):
+        check_electrodes({"gate": pec_at(d, "gate")})
+
+
+def test_mesh_config_with_anchors_from_structure_or_pickle(tmp_path):
+    d = make_gates()
+    d.export_pickle(str(tmp_path / "dev"))
+    for design in (d, load_design(tmp_path / "dev.pickle")):
+        settings = settings_from_config(design, GEOMETRY | {"_np": 4})  # "_" keys are ignored
+        resolve_settings(design, settings["extrude"], settings["surfaces"], settings["pecs"])
+        assert settings["pecs"]["gate"].prepared_polygons[0].equals(d.top.polygons.geoms[0])
+        assert settings["pecs"]["res"].markers == ["'res'"]
+
+    no_anchors = {"top": d.top, "wafer": d.wafer}
+    with pytest.raises(ValueError, match="needs design= .with anchors."):
+        settings_from_config(no_anchors, GEOMETRY)
+
+
+def test_build_mesh_with_anchors_and_a_short(tmp_path):
+    summary = build_mesh(make_gates(), GEOMETRY, tmp_path / "mesh")
+    assert summary == {"n_physical_volumes": 3, "n_physical_surfaces": 2}
+    surfaces = yaml.safe_load((tmp_path / "mesh" / "device.yaml").read_text())["physicalSurfaces"]
+    assert set(surfaces) == {"gate", "res"}
+
+    shorted = make_gates(gate_length=2.0, gap=1.0)
+    shorted.top.add(Rectangle(1.2, 1, (0, 0)))
+    with pytest.raises(ValueError, match="are the same polygon"):
+        build_mesh(shorted, GEOMETRY, tmp_path / "mesh2")
+
+
+# ---------------------------------------------------------------- the design step
+
+def test_design_from_builder_and_from_pickle(tmp_path):
+    builder = {"builder": "test_sim:make_gates", "params": {"gate_length": 3.0}, "_np": 1}
+    assert build_design(builder, tmp_path / "a") == {"n_layers": 2, "n_anchors": 2}
+    record = yaml.safe_load((tmp_path / "a" / "design.yaml").read_text())
+    assert record["source"]["builder"] == "test_sim:make_gates"
+    assert record["source"]["params"] == {"gate_length": 3.0}
+    assert record["source"]["builder_file"] == os.path.join(TESTS, "test_sim.py")
+    assert len(record["source"]["builder_sha256"]) == 64
+    assert record["layers"] == ["wafer", "top"] and record["anchors"] == ["gate", "res"]
+    assert (tmp_path / "a" / "design.png").stat().st_size > 1000
+    assert load_design(tmp_path / "a" / "design.pickle")["top"].polygons.geoms[0].bounds[0] == -3.5
+
+    assert build_design({"pickle": str(tmp_path / "a" / "design.pickle")}, tmp_path / "b",
+                        preview=False) == {"n_layers": 2, "n_anchors": 2}
+    record_b = yaml.safe_load((tmp_path / "b" / "design.yaml").read_text())
+    assert record_b["source"]["pickle_sha256"] == record["design_sha256"]
+    assert not (tmp_path / "b" / "design.png").exists()
+
+    with pytest.raises(FileExistsError):
+        build_design(builder, tmp_path / "a")
+    build_design(builder, tmp_path / "a", overwrite=True)
+
+
+@pytest.mark.parametrize("config, error", [
+    ({}, "exactly one of 'builder' or 'pickle'"),
+    ({"builder": "test_sim:make_gates", "pickle": "x.pickle"}, "exactly one of"),
+    ({"pickle": "x.pickle", "params": {}}, r"unexpected keys for a pickle design: \['params'\]"),
+    ({"builder": "test_sim.make_gates"}, "must look like 'package.module:function'"),
+    ({"builder": "test_sim:GEOMETRY"}, "is not callable"),
+    ({"builder": "test_sim:TESTS.upper"}, "returned str"),
+])
+def test_design_config_errors(tmp_path, config, error):
+    with pytest.raises((ValueError, TypeError), match=error):
+        build_design(config, tmp_path)
+
+
+# ---------------------------------------------------------------- stage functions
+
+def test_design_and_mesh_stages_chain(tmp_path):
+    design_dir, mesh_dir = tmp_path / "design", tmp_path / "mesh"
+    design_dir.mkdir(), mesh_dir.mkdir()  # simflow hands each stage an empty folder
+    assert sim.design({"builder": "test_sim:make_gates"}, {}, design_dir)["n_anchors"] == 2
+    summary = sim.gmsh_mesh(GEOMETRY | {"_np": 2}, {"design": design_dir}, mesh_dir)
+    assert summary["n_physical_surfaces"] == 2
+    assert (mesh_dir / "device.yaml").is_file() and not (mesh_dir / "device.pickle").exists()
+
+
+def test_stage_inputs_by_name_or_single():
+    assert sim._upstream({"geometry": "x"}, "design").name == "x"
+    assert sim._upstream({"design": "d", "other": "o"}, "design").name == "d"
+    with pytest.raises(ValueError, match="one named mesh; got .'a', 'b'."):
+        sim._upstream({"a": "1", "b": "2"}, "mesh")
+
+
+def test_solve_stages_pass_execution_keys(monkeypatch, tmp_path):
+    calls = {}
+    import zeroheliumkit.freefem.step as ff_step
+    import zeroheliumkit.palace.step as pal_step
+    monkeypatch.setattr(ff_step, "solve_freefem", lambda *a, **k: calls.setdefault("ff", (a, k)) and {})
+    monkeypatch.setattr(pal_step, "solve_palace", lambda *a, **k: calls.setdefault("pal", (a, k)) and {})
+
+    sim.freefem_solve({"ff_polynomial": 2, "_np": 3, "_executable": "/ff", "_timeout": 9},
+                      {"mesh": tmp_path}, tmp_path / "out")
+    args, kwargs = calls["ff"]
+    assert args[0] == tmp_path and args[2] == tmp_path / "out"
+    assert kwargs == {"cores": 3, "freefem_path": "/ff", "timeout": 9, "retry": 0}
+
+    sim.palace_solve({"Problem": {}, "_np": 8, "_launcher": "srun", "_launcher_args": "-c 1"},
+                     {"mesh": tmp_path}, tmp_path / "out")
+    _, kwargs = calls["pal"]
+    assert kwargs == {"np": 8, "nt": None, "launcher": "srun", "launcher_args": "-c 1",
+                      "executable": None, "timeout": None, "quiet": True}
+
+
+def test_stage_config_may_be_omegaconf(tmp_path):
+    omegaconf = pytest.importorskip("omegaconf")
+    cfg = omegaconf.OmegaConf.create({"L": 3.0, "design": {"builder": "test_sim:make_gates",
+                                                           "params": {"gate_length": "${L}"}}})
+    sim.design(cfg.design, {}, tmp_path)
+    assert yaml.safe_load((tmp_path / "design.yaml").read_text())["source"]["params"] == {"gate_length": 3.0}
+
+
+DESIGN_AND_MESH = textwrap.dedent("""
+    import json, sys
+    from pathlib import Path
+    sys.path.insert(0, sys.argv[2])
+    from test_sim import MESH
+    from zeroheliumkit import sim
+    study = Path(sys.argv[1])
+    for stage in ("design", "mesh"):
+        (study / stage).mkdir(parents=True)
+    sim.design({"builder": "test_sim:make_gates", "params": {"gate_length": 3.0}}, {}, study / "design")
+    print("SUMMARY", json.dumps(sim.gmsh_mesh(MESH, {"design": study / "design"}, study / "mesh")), flush=True)
+""")
+
+
+@pytest.mark.freefem
+def test_design_mesh_freefem_chain(tmp_path, freefem_path):
+    # meshing in a subprocess with a scratch cwd: GMSHmaker's AutomaticMeshSizeField (p4est) works
+    # once per process and writes debug files into the cwd (see TODO.md)
+    cwd = tmp_path / "cwd"
+    cwd.mkdir()
+    proc = subprocess.run([sys.executable, "-c", DESIGN_AND_MESH, str(tmp_path / "study"), TESTS],
+                          capture_output=True, text=True, timeout=900, cwd=cwd)
+    assert proc.returncode == 0, proc.stdout[-2000:] + proc.stderr[-2000:]
+    mesh_summary = json.loads(next(l for l in proc.stdout.splitlines()
+                                   if l.startswith("SUMMARY ")).removeprefix("SUMMARY "))
+    assert mesh_summary["n_physical_surfaces"] == 2 and mesh_summary["n_nodes"] > 100
+
+    out = tmp_path / "study" / "freefem"
+    out.mkdir()
+    solver = {"dielectric_constants": {"DIELECTRIC": 11.7, "VACUUM": 1.0, "METAL": 1.0}, "ff_polynomial": 1,
+              "extract_opt": [], "_np": 2, "_executable": freefem_path}
+    result = sim.freefem_solve(solver, {"mesh": tmp_path / "study" / "mesh"}, out)
+    assert result["n_electrodes"] == 2
+    assert set(result) == {"n_electrodes", "C_gate_gate", "C_gate_res", "C_res_gate", "C_res_res"}
+    assert sim.freefem_results({}, {"freefem": out}, None) == result
+
+
+# ---------------------------------------------------------------- settings with layer names
+
+def name_settings(design):
+    from zeroheliumkit.mesh import ExtrudeSettings
+    metal = ExtrudeSettings("top", 0, 0.2, "METAL")
+    extrude = {"wafer": ExtrudeSettings("wafer", -4, 4, "DIELECTRIC"), "metal": metal,
+               "vacuum": ExtrudeSettings(design.wafer.polygons, 0, 6, "VACUUM", ("metal",))}
+    pecs = {"gate": PECSettings("top", at="gate", volume=metal),
+            "res": PECSettings("top", at=[design.anchors["res"]], volume=metal)}
+    return extrude, pecs
+
+
+def test_gmshmaker_with_layer_names_and_design(tmp_path):
+    from zeroheliumkit.mesh import GMSHmaker
+    d = make_gates()
+    d.export_pickle(str(tmp_path / "dev"))
+    extrude, pecs = name_settings(d)
+    for design in (d, tmp_path / "dev.pickle"):
+        out = tmp_path / ("a" if design is d else "b")
+        maker = GMSHmaker(extrude=extrude, pecs=pecs, workdir=out, design=design)
+        assert maker.summary == {"n_physical_volumes": 3, "n_physical_surfaces": 2}
+    assert extrude["metal"].geometry == "top" and pecs["gate"].prepared_polygons == []  # unchanged
+
+    record = yaml.safe_load((tmp_path / "a" / "device.yaml").read_text())
+    assert record["extrude"]["metal"] == {"layer": "top", "z_base": 0, "height": 0.2,
+                                          "physical_name": "METAL", "cut": None, "forConstruction": False}
+    assert record["extrude"]["vacuum"]["layer"] is None  # given as geometry
+    assert record["pecs"]["gate"] == {"layer": "top", "indices": None, "volume": "metal", "z": None,
+                                      "linked_to": None, "at": ["gate"]}
+    assert record["pecs"]["res"]["at"] == ["res"]
+    assert record["physicalSurfaces"] == yaml.safe_load(
+        (tmp_path / "b" / "device.yaml").read_text())["physicalSurfaces"]
+
+
+def test_layer_names_need_the_design(tmp_path):
+    from zeroheliumkit.mesh import GMSHmaker, ExtrudeSettings
+    d = make_gates()
+    extrude, pecs = name_settings(d)
+    with pytest.raises(ValueError, match="ExtrudeSettings 'wafer' names layer 'wafer', so GMSHmaker "
+                                         "needs design="):
+        GMSHmaker(extrude=extrude, pecs=pecs, workdir=tmp_path / "a")
+    extrude["oops"] = ExtrudeSettings("bottom", 0, 1, "VACUUM")
+    with pytest.raises(KeyError, match="no layer 'bottom' .layers: wafer, top."):
+        GMSHmaker(extrude=extrude, pecs=pecs, workdir=tmp_path / "b", design=d)
+    assert not (tmp_path / "b").exists()  # found before anything is written

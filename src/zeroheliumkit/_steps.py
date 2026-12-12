@@ -4,8 +4,6 @@ import os
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-import yaml
-
 
 def plain(value):
     """
@@ -25,6 +23,8 @@ def find_mesh_config(mesh: str | Path) -> Path:
     The mesh config YAML: ``mesh`` itself if it is a file, else the one GMSHmaker wrote in the
     folder ``mesh`` (the only YAML there with a ``meshfile``).
     """
+    import yaml  # not in the core install
+
     mesh = Path(mesh)
     if mesh.is_file():
         return mesh

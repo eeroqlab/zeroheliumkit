@@ -3,8 +3,8 @@ step.py
 
 The mesh step for scripts and simflow stages: a design plus a plain config (dict, YAML or
 OmegaConf) in, a mesh folder and a small summary out. Layers are referred to by name, so the
-config holds no geometry and can be stored and hashed. GMSHmaker remains the API for notebooks;
-this only builds its settings and calls it.
+config holds no geometry and can be stored and hashed. GMSHmaker remains the API for notebooks
+and takes the same names (with ``design=``); this only builds its settings and calls it.
 
 Config layout (keys other than ``layer``/``lines`` are the settings' own field names)::
 
@@ -15,8 +15,8 @@ Config layout (keys other than ``layer``/``lines`` are the settings' own field n
     surfaces:                       # optional
       s0: {layer: gnd, z: 0}
     pecs:                           # optional; volume names an extrude entry
-      mid: {layer: bottom, indices: [0], volume: trap}
-      port: {layer: ports, indices: [1], z: 0}
+      mid: {layer: bottom, at: mid, volume: trap}     # the polygon containing anchor 'mid'
+      port: {layer: ports, indices: [1], z: 0}        # or by polygon index
     pmcs:                           # optional
       p0: {volume: vacuum, magnet_axis: [0, 0, 1]}
     mesh:                           # optional; without it only the geometry is built
@@ -26,6 +26,11 @@ Config layout (keys other than ``layer``/``lines`` are the settings' own field n
         Distance: [{lines: skeletone, base_z: 0, sampling: 100, SizeMin: 1, SizeMax: 8,
                     DistMin: 1, DistMax: 3}]   # lines: "skeletone" or a layer (its outlines)
       automatic_mesh_size_field: {enabled: false}
+
+Electrodes (``pecs``) are best chosen with ``at``: the label of an anchor inside the electrode's
+polygon (or a list of them for an electrode of several polygons). Anchors move with the design,
+so a design change that reorders the polygons does not change which polygon is meant. Keys
+starting with ``_`` are execution details (simflow keeps them out of its hashes) and are ignored.
 """
 
 import copy
@@ -35,63 +40,32 @@ import yaml
 from collections.abc import Mapping
 from pathlib import Path
 
-from ..design.importing import Reader_Pickle
 from .._workdir import check_overwrite
 from .._steps import plain
-from .builder import (GMSHmaker, ExtrudeSettings, SurfaceSettings, PECSettings, PMCSettings,
+from .builder import (GMSHmaker, load_design, resolve_settings, ExtrudeSettings, SurfaceSettings, PECSettings, PMCSettings,
                       MeshSettings, BoxFieldMeshSettings, DistanceFieldMeshSettings,
                       AutomaticMeshSizeFieldSettings)
 
 FIELD_TYPES = {"Box": BoxFieldMeshSettings, "Distance": DistanceFieldMeshSettings}
 
 
-def load_design(design):
-    """
-    The design to mesh: a Structure/Entity or a dict of layers as is, a ``.pickle`` path
-    (written by ``Structure.export_pickle``) loaded into a dict of layers.
-    """
-    if isinstance(design, (str, Path)):
-        path = Path(design)
-        if not path.is_file():
-            raise FileNotFoundError(f"design file not found: {path}")
-        layers = Reader_Pickle(str(path)).geometries
-        if not layers:
-            raise ValueError(f"could not read a design from {path}")
-        return layers
-    return design
-
-
-def _get(design, name: str):
-    try:
-        return design[name] if isinstance(design, Mapping) else getattr(design, name)
-    except (KeyError, AttributeError):
-        raise KeyError(f"the design has no layer {name!r}") from None
-
-
-def _polygons(design, layer: str):
-    item = _get(design, layer)
-    return item.polygons if hasattr(item, "polygons") else item
-
-
-def _lines(design, name: str):
-    if name == "skeletone":
-        return _get(design, "skeletone").lines
-    return _polygons(design, name).boundary
-
-
 def settings_from_config(design, config: Mapping) -> dict:
     """
     Builds GMSHmaker's settings from a config that refers to the design's layers by name.
 
+    The settings keep the names (``ExtrudeSettings("wafer", ...)``); GMSHmaker resolves them
+    with ``design=``. If ``design`` is given here, the names are checked against it right away.
+
     Args:
-        design (Structure | Entity | dict): The design; a dict as loaded from a pickle works too.
+        design (Structure | Entity | dict | None): The design (a dict as loaded from a pickle
+            works too), only for the check; None skips it.
         config (Mapping): See the module docstring for the layout.
 
     Returns:
         dict: ``extrude``, ``surfaces``, ``pecs``, ``pmcs`` and ``mesh`` keyword arguments for
         GMSHmaker.
     """
-    cfg = plain(config)
+    cfg = {k: v for k, v in plain(config).items() if not str(k).startswith("_")}
     unknown = set(cfg) - {"extrude", "surfaces", "pecs", "pmcs", "mesh"}
     if unknown:
         raise ValueError(f"unknown mesh config sections: {sorted(unknown)}")
@@ -101,12 +75,11 @@ def settings_from_config(design, config: Mapping) -> dict:
         c = dict(c)
         if c.get("cut"):
             c["cut"] = tuple(c["cut"])
-        extrude[name] = ExtrudeSettings(_polygons(design, c.pop("layer")), **c)
+        extrude[name] = ExtrudeSettings(c.pop("layer"), **c)
 
     surfaces = None
     if cfg.get("surfaces"):
-        surfaces = {name: SurfaceSettings(_polygons(design, c["layer"]),
-                                          **{k: v for k, v in c.items() if k != "layer"})
+        surfaces = {name: SurfaceSettings(c["layer"], **{k: v for k, v in c.items() if k != "layer"})
                     for name, c in cfg["surfaces"].items()}
 
     pecs = None
@@ -114,10 +87,11 @@ def settings_from_config(design, config: Mapping) -> dict:
         pecs = {}
         for name, c in cfg["pecs"].items():
             c = dict(c)
-            geometry = _polygons(design, c.pop("layer"))
             if c.get("volume") is not None:
+                if c["volume"] not in extrude:
+                    raise KeyError(f"pecs '{name}': no extrude entry {c['volume']!r}")
                 c["volume"] = extrude[c["volume"]]
-            pecs[name] = PECSettings(geometry, **c)
+            pecs[name] = PECSettings(c.pop("layer"), **c)
 
     pmcs = None
     if cfg.get("pmcs"):
@@ -134,12 +108,17 @@ def settings_from_config(design, config: Mapping) -> dict:
             for c in entries:
                 c = dict(c)
                 if kind == "Distance":
-                    c["geometry"] = _lines(design, c.pop("lines"))
+                    c["geometry"] = c.pop("lines")
                 fields[kind].append(FIELD_TYPES[kind](**c))
         auto = AutomaticMeshSizeFieldSettings(**m.pop("automatic_mesh_size_field", {}))
         mesh = MeshSettings(fields=fields, automatic_mesh_size_field=auto, **m)
 
-    return {"extrude": extrude, "surfaces": surfaces, "pecs": pecs, "pmcs": pmcs, "mesh": mesh}
+    settings = {"extrude": extrude, "surfaces": surfaces, "pecs": pecs, "pmcs": pmcs, "mesh": mesh}
+    if design is not None:  # names checked now, not later inside GMSHmaker
+        check = copy.deepcopy(settings)
+        resolve_settings(load_design(design), check["extrude"], check["surfaces"], check["pecs"],
+                         check["mesh"])
+    return settings
 
 
 def build_mesh(design, config: Mapping, workdir: str | Path, name: str = "device",
@@ -170,8 +149,8 @@ def build_mesh(design, config: Mapping, workdir: str | Path, name: str = "device
 
     source = design
     design = load_design(design)
-    settings = settings_from_config(design, config)
-    maker = GMSHmaker(**settings, workdir=workdir, name=name, overwrite=overwrite)
+    settings = settings_from_config(None, config)  # GMSHmaker resolves the names with design=
+    maker = GMSHmaker(**settings, workdir=workdir, name=name, overwrite=overwrite, design=design)
 
     config_file = workdir / f"{name}.yaml"
     record = yaml.safe_load(config_file.read_text())
