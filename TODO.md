@@ -76,5 +76,25 @@ Deferred work. Each entry: what, why it was deferred, where to start.
   `design.yaml` so stale results can be found. Fix belongs in simflow: hash the builder's module
   (or declared code files) and input files into the key.
 
+- [ ] **FreeFEM names must be FreeFEM identifiers** (found 2026-12-12). An `ExtractConfig` name
+  with `_` (`phi_xy`) becomes `ofstream phi_xy(...)` in the `.edp` and FreeFEM stops with a syntax
+  error. Check names in `ExtractConfig.__post_init__` (letters and digits). Also check electrode
+  names with `_`: they make the `C_<row>_<column>` keys of `read_freefem` ambiguous.
+
 - [ ] **Better error for a missing dielectric constant in FreeFEM** — `dielectric_constants` without
   an entry for a volume (e.g. METAL) fails with a bare `KeyError: 'METAL'` deep in `edp.py`.
+
+## Docs
+
+- [ ] **`export` notebook uses the old GDS API** (found 2026-12-12 while writing `docs/docs.md`).
+  It calls `t.export_gds("test", layer_cfg)`, but the second argument is now `exclude`, so every
+  layer is left out; and `Reader_GDS(...).geometries` no longer exists (now
+  `extract_geometries(cell, registry)`). `docs/docs.md` section 3.1.6 shows the current API.
+
+- [ ] **Update the Sphinx docs** (to discuss, 2026-12-12). `docs/docs.md` is the hand-written
+  guide (install, quick start, tutorial, cookbook, concepts, API map); the Sphinx pages in
+  `docs/source/` are still mostly autosummary lists with a 3-line `user_manual.rst`. Options:
+  include `docs.md` in Sphinx with `myst-parser` (or split it into pages), add the step
+  functions and `zeroheliumkit.sim` to the API pages, drop the stale `docs/source/functions/` and
+  `reference/` stubs of the old `zeroheliumkit.fem` modules, and decide whether the notebooks stay
+  `nbsphinx_execute = 'never'`.

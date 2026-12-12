@@ -169,6 +169,11 @@ Changes
   build_design -> build_mesh -> solve_freefem, one folder per point, finished points read back with
   read_freefem; capacitance and coupling-profile plots, the design record, and the same steps run
   as zeroheliumkit.sim stage functions
+- docs: docs/docs.md, a hand-written guide: installation (extras, external programs), quick start,
+  tutorial (design, meshing, FreeFEM, results, Palace, studies), concepts (steps and folders,
+  configs, records, units and sign convention, electrodes), cookbook, API map, migrating from
+  0.6.1, troubleshooting. tests/test_docs.py runs its code blocks (FreeFEM blocks when FreeFem++
+  is found), so the examples stay in step with the code
 - tested: two design -> mesh -> FreeFEM chains in parallel processes in different folders write
   nothing outside them and give the expected results; the same config again gives the same .msh
   file and capacitances
