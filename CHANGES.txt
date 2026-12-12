@@ -165,6 +165,10 @@ Changes
 - physical volume ids follow the order of the extrude settings (were in set order, which changes
   with Python's per-process string hashing, so the same config could number DIELECTRIC/METAL/VACUUM
   differently in another process)
+- docs: study notebook (notebooks/study.ipynb + study_devices.py): a trap-radius sweep with
+  build_design -> build_mesh -> solve_freefem, one folder per point, finished points read back with
+  read_freefem; capacitance and coupling-profile plots, the design record, and the same steps run
+  as zeroheliumkit.sim stage functions
 - tested: two design -> mesh -> FreeFEM chains in parallel processes in different folders write
   nothing outside them and give the expected results; the same config again gives the same .msh
   file and capacitances

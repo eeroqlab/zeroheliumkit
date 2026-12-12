@@ -47,3 +47,6 @@ The steps they call:
    zeroheliumkit.mesh.step.settings_from_config
    zeroheliumkit.freefem.step.solve_freefem
    zeroheliumkit.palace.step.solve_palace
+
+A worked example, a trap-radius sweep with these functions, is in the study notebook
+(:doc:`notebooks/study`).
