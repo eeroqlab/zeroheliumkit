@@ -148,7 +148,7 @@ def test_build_mesh_returns_mesh_summary(tmp_path):
     # in a subprocess: GMSHmaker's meshing uses AutomaticMeshSizeField (p4est), once per process
     import os
     # AutomaticMeshSizeField writes debug files (DFG 3D.p4est, *.pos) into the cwd: keep them out
-    # of the repository (see dev/TODO.md)
+    # of the repository (see TODO.md)
     cwd = tmp_path / "cwd"
     cwd.mkdir()
     proc = subprocess.run([sys.executable, "-c", MESH_IN_SUBPROCESS, str(tmp_path / "mesh"),

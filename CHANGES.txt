@@ -93,6 +93,17 @@ Changes
   - the config is recorded in <name>.yaml under `config`, the design kept as <name>.pickle
 - GMSHmaker no longer changes the settings objects passed to it (works on copies), and provides
   GMSHmaker.summary (also in <name>.yaml): node/element counts, min/max element edge, worst quality
+- FreeFEM steps for scripts and simflow stages (zeroheliumkit.freefem.step):
+    >>> from zeroheliumkit.freefem import solve_freefem, read_freefem
+    >>> scalars = solve_freefem("study/mesh", solver_config, workdir="study/run1", cores=4)
+    >>> scalars  # {'n_electrodes': 3, 'C_mid_mid': ..., 'C_mid_out': ..., ...}
+    >>> read_freefem("study/run1")   # the same, from a finished run folder, without rerunning
+  - solver_config is a plain dict/YAML mapping with FFconfigurator's field names; extract_opt entries
+    are ExtractConfig fields (lists accepted for coordinates); keys starting with "_" are ignored
+  - execution details are arguments, not config: cores (default: available cores, at most one per
+    electrode), freefem_path, timeout, retry
+- FreeFemResultParser accepts the run folder as well as its metadata.yaml, and load_data("name")
+  reads <run folder>/results/name.parquet
 - docs: gmshfem notebook uses workdir (dump/mesh, dump/heliumsurface, dump/ff)
 
 0.6.1

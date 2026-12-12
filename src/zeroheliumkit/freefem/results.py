@@ -126,12 +126,17 @@ class FreeFemResultParser():
     Parses and loads results from FreeFem simulations using metadata and data files.
 
     Args:
-        metadata_file (str): Path to the YAML metadata file containing simulation information.
+        metadata_file (str | Path): The run folder, or the ``metadata.yaml`` in it.
+        show (bool): Print a table of the extracted results. Defaults to True.
     """
 
-    __slots__ = ['metadata', 'data']
+    __slots__ = ['metadata', 'data', 'folder']
 
-    def __init__(self, metadata_file: str, show: bool=True):
+    def __init__(self, metadata_file: str | Path, show: bool=True):
+        metadata_file = Path(metadata_file)
+        if metadata_file.is_dir():
+            metadata_file = metadata_file / "metadata.yaml"
+        self.folder = metadata_file.parent
         with open(metadata_file, 'r') as file:
             self.metadata = yaml.load(file, Loader=yaml.FullLoader)
         if show:
@@ -157,14 +162,17 @@ class FreeFemResultParser():
         print(tabulate(table, headers=col_names))
 
 
-    def load_data(self, savedir: str, fname: str):
+    def load_data(self, savedir: str, fname: str = None):
         """
         Loads electrode field data from a Parquet file and organizes it into a structured dictionary.
 
         Args:
-            savedir (str): Directory path where the Parquet file is stored.
+            savedir (str): Directory path where the Parquet file is stored. With one argument,
+                the result name, read from the run folder's ``results/``: ``load_data("phi")``.
             fname (str): Base filename (without extension) of the Parquet file to load.
         """
+        if fname is None:
+            savedir, fname = self.folder / "results", savedir
         fullpath = Path(savedir) / Path(fname + ".parquet")
         df = pl.read_parquet(str(fullpath))
 

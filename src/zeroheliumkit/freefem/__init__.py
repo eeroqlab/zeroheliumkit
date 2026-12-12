@@ -7,6 +7,7 @@ try:
     from .runner import FreeFEM, FreeFemError
     from .results import FreeFemResultParser
     from .heliumsurface import HeliumSurfaceFreeFEM
+    from .step import solve_freefem, read_freefem
 except ModuleNotFoundError as e:
     raise_missing_extra(e, __name__, "freefem")
 
@@ -18,4 +19,6 @@ __all__ = [
     "FFconfigurator",
     "FreeFemResultParser",
     "HeliumSurfaceFreeFEM",
+    "solve_freefem",
+    "read_freefem",
     ]
