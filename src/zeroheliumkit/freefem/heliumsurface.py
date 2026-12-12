@@ -13,6 +13,7 @@ from platform import system
 from ..design import Structure, Entity
 from ..physics.constants import alpha, rho, g
 from ..mesh.session import start_gmsh_session, end_gmsh_session
+from .._legacy import renamed_kwargs
 
 def flatten(l):
     return [item for sublist in l for item in sublist]
@@ -43,14 +44,15 @@ def get_platform_path(*args):
     return output
 
 class GMSHmaker2D():
+    @renamed_kwargs(electode_config="electrode_config")  # pre-0.6.2 spelling
     def __init__(self,
                  layout: Structure | Entity,
-                 electode_config: dict,
+                 electrode_config: dict,
                  mesh_config: dict | list[dict],
                  filename: str,
                  savedir :str = ''):
         self.layout = layout
-        self.electrode_config = electode_config
+        self.electrode_config = electrode_config
         self.mesh_config = mesh_config
         self.filename = filename
         self.savedir = Path(savedir) / Path("geo")

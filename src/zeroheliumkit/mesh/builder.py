@@ -19,6 +19,7 @@ from pathlib import Path
 
 from ..design import Layer
 from .session import start_gmsh_session, end_gmsh_session
+from .._legacy import renamed_attribute
 
 EPS = 1e-6
 
@@ -140,7 +141,7 @@ class PECSettings:
 
 
 @dataclass
-class PMCSetting:
+class PMCSettings:
     volume: str
     magnet_axis: list[int]
     normals: list[tuple] = field(init=False, default_factory=list)
@@ -264,7 +265,7 @@ class GMSHmaker():
                  extrude: ExtrudeSettings,
                  surfaces: SurfaceSettings=None,
                  pecs: PECSettings=None,
-                 pmcs: PMCSetting=None,
+                 pmcs: PMCSettings=None,
                  mesh: MeshSettings=None,
                  save: dict={"dir": "dump", "filename": "device"},
                  open_gmsh: bool=False,
@@ -731,7 +732,7 @@ class GMSHmaker():
             if volume_group:
                 volumTags = volume_group['tags']
             else:
-                raise ValueError(f'PMCSetting: volume {pmcsetting.volume} not found in physicalVolumes or empty')
+                raise ValueError(f'PMCSettings: volume {pmcsetting.volume} not found in physicalVolumes or empty')
 
             for volumeTag in volumTags:
                 surface_dimTags = gmsh.model.getBoundary([(3, volumeTag)], oriented=True)
@@ -1119,3 +1120,7 @@ class GMSHmaker():
         
         if self.pmcs:
             print("look into .pmcs attribute for normals or surface_currents details")
+
+
+# pre-0.6.2 name, removed in the next release
+__getattr__ = renamed_attribute(globals(), PMCSetting="PMCSettings")

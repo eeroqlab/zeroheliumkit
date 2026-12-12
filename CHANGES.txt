@@ -38,6 +38,12 @@ Changes
     >>> from zeroheliumkit.mesh import GMSHmaker
     >>> from zeroheliumkit.freefem import FreeFEM, ExtractConfig
   after updating, reinstall the editable package once: pip install -e .
+- the old module paths above still work in this release, with a FutureWarning, so existing notebooks
+  and .pickle designs saved with older versions keep loading (re-save them to store the new paths);
+  they will be removed in the next release
+- renamed (old names still accepted in this release, with a FutureWarning):
+    PMCSetting                          -> PMCSettings
+    GMSHmaker2D(electode_config=...)    -> GMSHmaker2D(electrode_config=...)
 
 0.6.1
 ----------------

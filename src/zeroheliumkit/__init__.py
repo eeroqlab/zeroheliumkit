@@ -15,11 +15,14 @@ except _PackageNotFoundError:  # running from a source tree that is not installe
 
 from .design import *
 
+from . import _legacy
+_legacy.install()  # pre-0.6.2 module paths (zeroheliumkit.src, .fem, .helpers) keep working
+
 # Simulation classes need the optional extras (gmsh, polars, ...), so they are imported only on
 # first use: `import zeroheliumkit` works with the core install, and `zeroheliumkit.GMSHmaker`
 # still does. name -> subpackage that defines it
 _LAZY = {
-    **dict.fromkeys(["GMSHmaker", "ExtrudeSettings", "SurfaceSettings", "PECSettings", "PMCSetting",
+    **dict.fromkeys(["GMSHmaker", "ExtrudeSettings", "SurfaceSettings", "PECSettings", "PMCSettings",
                      "MeshSettings", "BoxFieldMeshSettings", "DistanceFieldMeshSettings"], ".mesh"),
     **dict.fromkeys(["FreeFEM", "ExtractConfig", "FFconfigurator", "FieldAnalyzer",
                      "FreeFemResultParser", "CouplingConstants", "GMSHmaker2D",
@@ -30,6 +33,11 @@ _LAZY = {
 def __getattr__(name):
     if name in _LAZY:
         return getattr(_import_module(_LAZY[name], __name__), name)
+    if name in _legacy.LEGACY_PACKAGE_NAMES:  # e.g. zeroheliumkit.src.settings without importing it
+        return _import_module(f"{__name__}.{name}")
+    if name == "PMCSetting":
+        _legacy.warn_renamed(f"{__name__}.PMCSetting", f"{__name__}.PMCSettings")
+        return _import_module(".mesh", __name__).PMCSettings
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 __all__ = [
