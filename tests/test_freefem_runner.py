@@ -48,7 +48,7 @@ def test_edp_contains_only_workdir_relative_paths(box_config):
     edps = EDPpreparer(str(box_config))
 
     code = Path(edps.edp_files[0]).read_text()
-    assert 'gmshload3("geo/box.msh")' in code
+    assert 'gmshload3("../mesh/geo/box.msh")' in code  # the mesh folder is next to the run folder
     assert 'ofstream phi("edp/phi_bottom.npy", binary)' in code
     assert 'ofstream cmextract("edp/cm_bottom.txt")' in code
     assert str(workdir) not in code
@@ -194,9 +194,13 @@ def test_async_run_end_to_end(box_config, freefem_path):
 
 @pytest.mark.freefem
 def test_moved_run_folder_still_runs(box_config, freefem_path, tmp_path):
+    # the run folder and the mesh folder it uses, moved together (e.g. a whole study)
     edps = EDPpreparer(str(box_config))
-    moved = tmp_path / "moved"
-    shutil.move(str(box_config.parent), moved)
+    study = tmp_path / "study"
+    study.mkdir()
+    shutil.move(str(tmp_path / "mesh"), study / "mesh")
+    shutil.move(str(box_config.parent), study / "run")
+    moved = study / "run"
 
     edp_files = [str(moved / "edp" / Path(f).name) for f in edps.edp_files]
     FreeFEMrunner(edp_files, moved).run_sync(cores=2, freefem_path=freefem_path)

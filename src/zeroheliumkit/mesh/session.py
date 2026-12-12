@@ -11,6 +11,9 @@ it changes instead of finalizing.
 
 ``gmsh.option.restoreDefaults()`` is not used: it also deletes the user's ``~/.gmshrc`` and
 ``~/.gmsh-options``.
+
+gmsh is initialized without reading those config files, so the same inputs give the same mesh
+for every user (personal gmsh settings would otherwise change mesh options).
 """
 
 import gmsh
@@ -45,7 +48,7 @@ def start_gmsh_session():
     and resets the managed options to the values they had after the first initialization.
     """
     if not gmsh.isInitialized():
-        gmsh.initialize()
+        gmsh.initialize(readConfigFiles=False)
         _defaults.clear()
         _defaults.update({name: gmsh.option.getNumber(name) for name in MANAGED_OPTIONS})
     else:

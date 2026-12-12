@@ -11,6 +11,7 @@ import numpy as np
 from pathlib import Path
 
 from ..physics.constants import rho, g, alpha
+from .._workdir import resolve_config_path
 from .config import MeshAdaptationConfig, ExtractConfig, axis_ordering, config_quantity
 
 
@@ -70,7 +71,8 @@ class EDPpreparer():
     Class for creating and running FreeFEM scripts.
 
     Args:
-        config (str): filepath containing FreeFEM config yaml file.
+        config (str): filepath containing FreeFEM config yaml file. Its folder is the run folder:
+            scripts go to ``edp/`` in it.
     """
     
     def __init__(self, config_file: str):
@@ -78,7 +80,10 @@ class EDPpreparer():
         with open(config_file, 'r') as file:
             self.config = yaml.safe_load(file)
 
-        self.workdir = Path(self.config["savedir"])
+        # the run folder is where the config is, also for pre-0.6.2 configs (GMSHmaker wrote
+        # them into their 'savedir'), so the folder can be moved
+        self.workdir = Path(config_file).parent
+        self.meshfile = resolve_config_path(self.config["meshfile"], self.workdir)
         self.savedir = self.workdir / "edp"
         self.savedir.mkdir(parents=True, exist_ok=True)
 
@@ -198,7 +203,7 @@ class EDPpreparer():
         code += """load "mshmet"\n"""
         code += """load "tetgen"\n"""
         code += "\n"
-        path = freefem_relpath(self.config["meshfile"], self.workdir)
+        path = freefem_relpath(self.meshfile, self.workdir)
         code += f"""mesh3 Th = gmshload3("{path}");\n"""
         code += 'cout << "=== Initial mesh: " << Th.nv << " vertices, " << Th.nt << " tetrahedra ===" << endl;\n'
         return code

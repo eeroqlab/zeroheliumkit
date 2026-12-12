@@ -8,7 +8,7 @@
 '''
 
 import gmsh
-import sys, os, yaml
+import sys, os, yaml, warnings
 import numpy as np
 
 from shapely import Polygon, MultiPolygon, LineString, MultiLineString, get_coordinates, point_on_surface
@@ -19,6 +19,7 @@ from pathlib import Path
 
 from ..design import Layer
 from .session import start_gmsh_session, end_gmsh_session
+from .._workdir import check_overwrite, warn_cwd_fallback, relative_posix
 from .._legacy import renamed_attribute
 
 EPS = 1e-6
@@ -256,9 +257,14 @@ class GMSHmaker():
         electrodes_config (dict): configuration for defining physical surfaces for electrodes
         mesh_params (tuple): parameters for mesh generation
         additional_surfaces (dict, optional): additional surfaces to be included in the geometry. Defaults to None.
-        savedir (str, optional): directory to save the mesh file. Defaults to "dump".
-        configdir (str, optional): directory to save the configuration file. Defaults to "config".
-        filename (str, optional): name of the mesh file. Defaults to "device".
+        save (dict, optional): deprecated, use ``workdir`` and ``name``. ``{"dir": workdir, "filename": name}``.
+        workdir (str | Path, optional): run folder. Writes ``<workdir>/<name>.yaml`` and
+            ``<workdir>/geo/<name>.msh`` / ``.geo_unrolled`` and nothing else. If omitted, writes
+            into ``./dump`` (deprecated).
+        name (str, optional): base name of the written files. Defaults to "device".
+        overwrite (bool, optional): write over existing outputs. If False, existing outputs raise
+            FileExistsError. Defaults to False with ``workdir``, True with ``save`` or no workdir
+            (the pre-0.6.2 behaviour).
     """
 
     def __init__(self,
@@ -267,9 +273,12 @@ class GMSHmaker():
                  pecs: PECSettings=None,
                  pmcs: PMCSettings=None,
                  mesh: MeshSettings=None,
-                 save: dict={"dir": "dump", "filename": "device"},
+                 save: dict=None,
                  open_gmsh: bool=False,
-                 debug_mode: bool=False):
+                 debug_mode: bool=False,
+                 workdir: str | Path=None,
+                 name: str="device",
+                 overwrite: bool=None):
         
         self.extrude = extrude
         self.surfaces = surfaces
@@ -279,8 +288,26 @@ class GMSHmaker():
 
         self.settings_initialize()
 
-        os.makedirs(Path(save["dir"]) / Path("geo"), exist_ok=True)
-        self.save =  Path(save["dir"]) / Path("geo") / Path(save["filename"])
+        if save is not None:
+            if workdir is not None:
+                raise TypeError("GMSHmaker: pass workdir= and name=, or the deprecated save=, not both")
+            warnings.warn("GMSHmaker(save={'dir': ..., 'filename': ...}) is deprecated; use "
+                          "workdir=..., name=... (and overwrite=True to rerun into the same folder)",
+                          FutureWarning, stacklevel=2)
+            workdir, name = save["dir"], save.get("filename", name)
+            legacy = True
+        elif workdir is None:
+            warn_cwd_fallback("GMSHmaker", "dump")
+            workdir, legacy = "dump", True
+        else:
+            legacy = False
+
+        self.workdir = Path(workdir)
+        self.save = self.workdir / "geo" / name
+        check_overwrite([self.workdir / f"{name}.yaml", self.save.with_suffix(".msh"),
+                         self.save.with_suffix(".geo_unrolled")],
+                        legacy if overwrite is None else overwrite)
+        self.save.parent.mkdir(parents=True, exist_ok=True)
         
         self.open_gmsh = open_gmsh
         self.debug_mode = debug_mode
@@ -1086,15 +1113,15 @@ class GMSHmaker():
         else:
             phys_surfaces = {}
 
+        # paths are relative to this YAML's folder (the workdir), so the folder can be moved
         gmsh_config ={
-            'savedir': str(self.save.parent.parent),
-            'meshfile': str(self.save.with_suffix(".msh")),
+            'savedir': str(self.workdir),  # pre-0.6.2 readers; not read by ZHK any more
+            'meshfile': relative_posix(self.save.with_suffix(".msh"), self.workdir),
             'extrude': {k: asdict(v, dict_factory=custom_dict_factory) for (k, v) in self.extrude.items()},
             'physicalSurfaces': phys_surfaces,
             'physicalVolumes': {k: v.get('group_id') for (k, v) in self.physicalVolumes.items()}
         }
-        path = Path(self.save.parent.parent) / Path(self.save.name)
-        with open(path.with_suffix(".yaml"), 'w') as file:
+        with open(self.workdir / f"{self.save.name}.yaml", 'w') as file:
             yaml.safe_dump(gmsh_config, file, sort_keys=False, indent=3)
     
 

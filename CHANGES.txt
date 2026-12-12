@@ -44,11 +44,6 @@ Changes
     >>> from zeroheliumkit.freefem import FreeFEM, ExtractConfig, FreeFemResultParser
     >>> from zeroheliumkit.analysis import FieldAnalyzer
   analysis needs only the core install; freefem no longer needs gmsh
-- zeroheliumkit.palace exports all Palace config classes (PostProEnergyConfig, DrivenConfig, ...)
-- docs: API pages follow the new packages (mesh, freefem, analysis, palace replace gmsher, freefemer,
-        heliumsurface, fieldreader, palacer); example notebooks use the new import paths;
-        autosummary reference pages are no longer committed (generated on every build);
-        fixed GeomCollection (in supercore) and listify_colors (was tuplify_colors) entries
   after updating, reinstall the editable package once: pip install -e .
 - the old module paths above still work in this release, with a FutureWarning, so existing notebooks
   and .pickle designs saved with older versions keep loading (re-save them to store the new paths);
@@ -56,6 +51,25 @@ Changes
 - renamed (old names still accepted in this release, with a FutureWarning):
     PMCSetting                          -> PMCSettings
     GMSHmaker2D(electode_config=...)    -> GMSHmaker2D(electrode_config=...)
+- zeroheliumkit.palace exports all Palace config classes (PostProEnergyConfig, DrivenConfig, ...)
+- docs: API pages follow the new packages (mesh, freefem, analysis, palace replace gmsher, freefemer,
+        heliumsurface, fieldreader, palacer); example notebooks use the new import paths;
+        autosummary reference pages are no longer committed (generated on every build);
+        fixed GeomCollection (in supercore) and listify_colors (was tuplify_colors) entries
+- explicit run folders (workdir) for meshing and FreeFEM runs; mesh and solver can use separate folders:
+    >>> GMSHmaker(..., workdir="study/mesh", name="device")
+    >>> ffc = FFconfigurator(config_file="study/mesh/device.yaml", workdir="study/run1", ...)
+    >>> FreeFEM(ffc.output_file).run_sync(cores=4)
+  - GMSHmaker writes only <workdir>/<name>.yaml and <workdir>/geo/<name>.*
+  - FFconfigurator(workdir=...) writes <workdir>/freefem.yaml and only reads the mesh folder;
+    FreeFEM writes edp/, logs/, results/ and metadata.yaml next to the config file it is given
+  - paths in the YAMLs are relative to the YAML's folder, so a study folder can be moved
+    (older YAMLs with cwd-relative paths still load)
+  - existing outputs raise FileExistsError unless overwrite=True
+- deprecated (still working in this release, with a FutureWarning): GMSHmaker(save={...}) and
+  GMSHmaker without workdir (writes into ./dump), FFconfigurator without workdir (merges into the mesh
+  YAML in place); these keep the old behaviour of overwriting earlier results
+- gmsh is initialized without reading ~/.gmshrc, so personal gmsh settings no longer change meshes
 
 0.6.1
 ----------------

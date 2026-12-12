@@ -49,7 +49,7 @@ REPEATED_BUILD = textwrap.dedent("""
         }
         pecs = {"trap": PECSettings(trap, [0], volume=volumes["trap"])}
         GMSHmaker(extrude=volumes, pecs=pecs, mesh=None,
-                  save={"dir": str(Path(sys.argv[1]) / run), "filename": "dev"})
+                  workdir=Path(sys.argv[1]) / run, name="dev")
         print("built", run, flush=True)
 """)
 

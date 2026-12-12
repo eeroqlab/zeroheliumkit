@@ -5,9 +5,13 @@ Configuration of FreeFEM runs: what to extract (ExtractConfig), mesh adaptation
 (MeshAdaptationConfig), and FFconfigurator, which adds them to the GMSHmaker config YAML.
 """
 
+import warnings
 import yaml
 
 from dataclasses import dataclass, asdict
+from pathlib import Path
+
+from .._workdir import check_overwrite, relative_posix, resolve_config_path
 
 
 axis_ordering = {'xy':   'ax1,ax2,ax3',
@@ -102,8 +106,15 @@ class FFconfigurator():
     """
     Dataclass to create the FreeFEM config yaml file.
 
+    With ``workdir``, writes ``<workdir>/freefem.yaml``: the mesh config merged with these
+    settings, with the mesh file referenced relative to ``workdir``. The mesh folder is only
+    read. Pass ``output_file`` to :class:`~zeroheliumkit.freefem.FreeFEM`.
+
+    Without ``workdir`` (deprecated), merges the settings into ``config_file`` itself, and the
+    FreeFEM run writes into the mesh folder.
+
     Args:
-        config_file (str): Path to the FreeFEM config yaml file.
+        config_file (str): Path to the mesh config yaml file written by GMSHmaker.
         dielectric_constants (dict): Dictionary containing the dielectric constants for different physical volumes.
         ff_polynomial (int): Polynomial order for the FreeFEM script.
         extract_opt (list[ExtractConfig] | dict): List of ExtractConfig objects or a dictionary containing extraction options.
@@ -111,6 +122,11 @@ class FFconfigurator():
             If no number is provided, will default to None and not iterate at all.
         adaptation_config (MeshAdaptationConfig): Configuration object for mesh adaptation settings.
             If None, no mesh adaptation is used. Default is None.
+        workdir (str | Path): The FreeFEM run folder. May be the mesh folder itself.
+        overwrite (bool): Write over an existing ``freefem.yaml`` in ``workdir``. Default is False.
+
+    Attributes:
+        output_file (Path): The config file written.
     """
     config_file: str
     dielectric_constants: dict
@@ -118,12 +134,35 @@ class FFconfigurator():
     extract_opt: list[ExtractConfig, dict] | dict | ExtractConfig
     msh_refinements: int = None
     adaptation_config: MeshAdaptationConfig = None
+    workdir: str | Path = None
+    overwrite: bool = False
 
     def __post_init__(self):
         with open(self.config_file, 'r') as file:
             gmsh_config = yaml.safe_load(file)
-        with open(self.config_file, 'w') as file:
-            mergeddict = gmsh_config | self.__dict__
+
+        mesh_dir = Path(self.config_file).parent
+        if self.workdir is None:
+            warnings.warn("FFconfigurator without workdir= rewrites the mesh config in place and the "
+                          "FreeFEM run then writes into the mesh folder. Pass workdir= to keep the "
+                          "run in its own folder; the in-place mode will be removed in the next release.",
+                          FutureWarning, stacklevel=3)
+            self.output_file = Path(self.config_file)
+            # 'savedir' marks a config of the single-folder flow (see FreeFEM's overwrite)
+            gmsh_config.setdefault('savedir', str(mesh_dir))
+        else:
+            workdir = Path(self.workdir)
+            self.output_file = workdir / "freefem.yaml"
+            check_overwrite([self.output_file], self.overwrite)
+            workdir.mkdir(parents=True, exist_ok=True)
+            gmsh_config.pop('savedir', None)
+            meshfile = resolve_config_path(gmsh_config['meshfile'], mesh_dir)
+            gmsh_config['meshfile'] = relative_posix(meshfile, workdir)
+            gmsh_config['meshconfig'] = relative_posix(self.config_file, workdir)  # record only
+
+        with open(self.output_file, 'w') as file:
+            mergeddict = gmsh_config | {k: v for k, v in self.__dict__.items()
+                                        if k not in ('workdir', 'overwrite', 'output_file')}
             if isinstance(self.extract_opt, list):
                 mergeddict["extract_opt"] = [asdict(e) if isinstance(e, ExtractConfig) else e for e in self.extract_opt]
             elif isinstance(self.extract_opt, ExtractConfig):

@@ -57,28 +57,38 @@ def box_mesh(tmp_path_factory) -> Path:
     return path
 
 
+BOX_SETTINGS = dict(
+    dielectric_constants={"VACUUM": 1.0},
+    ff_polynomial=1,
+    extract_opt=[ExtractConfig("phi", "phi", "xy", (1, 9, 5), (1, 9, 4), [0.5, 1.0])],
+)
+
+
 @pytest.fixture
-def box_config(tmp_path, box_mesh) -> Path:
-    """A run folder laid out the way GMSHmaker + FFconfigurator leave it.
+def box_mesh_dir(tmp_path, box_mesh) -> Path:
+    """A mesh folder laid out the way GMSHmaker(workdir=tmp_path / "mesh", name="box") leaves it.
 
-    Returns the path of the config YAML. The run folder is ``tmp_path / "run"``.
+    Returns the path of its config YAML.
     """
-    workdir = tmp_path / "run"
-    meshfile = workdir / "geo" / "box.msh"
-    meshfile.parent.mkdir(parents=True)
-    shutil.copy(box_mesh, meshfile)
+    mesh_dir = tmp_path / "mesh"
+    (mesh_dir / "geo").mkdir(parents=True)
+    shutil.copy(box_mesh, mesh_dir / "geo" / "box.msh")
 
-    config_file = workdir / "box.yaml"
+    config_file = mesh_dir / "box.yaml"
     config_file.write_text(yaml.safe_dump({
-        "savedir": str(workdir),
-        "meshfile": str(meshfile),
+        "savedir": str(mesh_dir),
+        "meshfile": "geo/box.msh",
         "physicalSurfaces": {"bottom": 2, "top": 3},
         "physicalVolumes": {"VACUUM": 1},
     }))
-    FFconfigurator(
-        config_file=str(config_file),
-        dielectric_constants={"VACUUM": 1.0},
-        ff_polynomial=1,
-        extract_opt=[ExtractConfig("phi", "phi", "xy", (1, 9, 5), (1, 9, 4), [0.5, 1.0])],
-    )
     return config_file
+
+
+@pytest.fixture
+def box_config(tmp_path, box_mesh_dir) -> Path:
+    """A FreeFEM run folder ``tmp_path / "run"`` next to the mesh folder ``tmp_path / "mesh"``.
+
+    Returns the path of the FreeFEM config YAML in the run folder.
+    """
+    ffc = FFconfigurator(config_file=str(box_mesh_dir), workdir=tmp_path / "run", **BOX_SETTINGS)
+    return ffc.output_file

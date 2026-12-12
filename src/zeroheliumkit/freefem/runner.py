@@ -18,7 +18,10 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import List, Optional
 from IPython.display import display
 
+import yaml
+
 from .edp import EDPpreparer
+from .._workdir import check_overwrite
 from .results import ResultGatherer
 
 
@@ -307,10 +310,21 @@ class FreeFEM():
     Generates the FreeFEM scripts for a run folder, runs them, and gathers their results.
 
     Args:
-        config_file (str): The config YAML written by GMSHmaker and completed by FFconfigurator.
-            Its ``savedir`` is the run folder; all outputs go inside it.
+        config_file (str): The config YAML written by FFconfigurator (its ``output_file``). Its
+            folder is the run folder: ``edp/``, ``logs/``, ``results/`` and ``metadata.yaml`` go
+            there.
+        overwrite (bool, optional): Write over the outputs of an earlier run in that folder. If
+            False, they raise FileExistsError. Defaults to False, or True for a config that
+            FFconfigurator merged in place (the pre-0.6.2 single-folder flow).
     """
-    def __init__(self, config_file: str):
+    def __init__(self, config_file: str, overwrite: Optional[bool] = None):
+
+        workdir = Path(config_file).parent
+        if overwrite is None:
+            with open(config_file, 'r') as file:
+                overwrite = 'savedir' in yaml.safe_load(file)
+        check_overwrite([workdir / "edp", workdir / "logs", workdir / "results",
+                         workdir / "metadata.yaml"], overwrite)
 
         edps = EDPpreparer(config_file)
         self.workdir = edps.workdir
