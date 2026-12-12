@@ -22,6 +22,7 @@ import yaml
 
 from .edp import EDPpreparer
 from .._workdir import check_overwrite
+from ..provenance import tool_versions
 from .results import ResultGatherer
 
 
@@ -323,8 +324,11 @@ class FreeFEM():
         if overwrite is None:
             with open(config_file, 'r') as file:
                 overwrite = 'savedir' in yaml.safe_load(file)
-        check_overwrite([workdir / "edp", workdir / "logs", workdir / "results",
-                         workdir / "metadata.yaml"], overwrite)
+        # only FreeFEM's own logs: a shared folder may also hold GMSHmaker's logs/gmsh_<name>.log
+        check_overwrite([workdir / "edp", workdir / "results", workdir / "metadata.yaml",
+                         workdir / "logs" / "convergence_matrix.log",
+                         *(workdir / "logs").glob("ff_*.log")], overwrite)
+        self.config_file = Path(config_file)
 
         edps = EDPpreparer(config_file)
         self.workdir = edps.workdir
@@ -352,7 +356,7 @@ class FreeFEM():
             FreeFemError: if any script failed or timed out. No results are gathered then.
         """
         await self.ffrunner.run(cores, print_log, freefem_path, timeout, retry)
-        self._gather(remove)
+        self._gather(remove, freefem_path)
 
     def run_sync(
         self,
@@ -370,10 +374,16 @@ class FreeFEM():
             FreeFemError: if any script failed or timed out. No results are gathered then.
         """
         self.ffrunner.run_sync(cores, print_log, freefem_path, timeout, retry)
-        self._gather(remove)
+        self._gather(remove, freefem_path)
 
-    def _gather(self, remove: bool):
-        ResultGatherer(self.savedir, self.result_files, self.extract_opt, remove_files=remove)
+    def _gather(self, remove: bool, freefem_path: Optional[str]):
+        record = {
+            "Config File": self.config_file.name,  # next to metadata.yaml
+            "Versions": tool_versions("freefem",
+                                      freefem_path=self.ffrunner._resolve_freefem_exe(freefem_path)),
+        }
+        ResultGatherer(self.savedir, self.result_files, self.extract_opt, remove_files=remove,
+                       record=record)
         self.extract_and_save_convergence()
 
     def extract_and_save_convergence(self):

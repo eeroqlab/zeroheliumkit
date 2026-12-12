@@ -20,6 +20,7 @@ from pathlib import Path
 from ..design import Layer
 from .session import start_gmsh_session, end_gmsh_session, write_geo_unrolled
 from .._workdir import check_overwrite, warn_cwd_fallback, relative_posix
+from ..provenance import tool_versions
 from .._legacy import renamed_attribute
 
 EPS = 1e-6
@@ -258,9 +259,10 @@ class GMSHmaker():
         mesh_params (tuple): parameters for mesh generation
         additional_surfaces (dict, optional): additional surfaces to be included in the geometry. Defaults to None.
         save (dict, optional): deprecated, use ``workdir`` and ``name``. ``{"dir": workdir, "filename": name}``.
-        workdir (str | Path, optional): run folder. Writes ``<workdir>/<name>.yaml`` and
-            ``<workdir>/geo/<name>.msh`` / ``.geo_unrolled`` and nothing else. If omitted, writes
-            into ``./dump`` (deprecated).
+        workdir (str | Path, optional): run folder. Writes ``<workdir>/<name>.yaml``,
+            ``<workdir>/geo/<name>.msh`` / ``.geo_unrolled`` and the gmsh messages to
+            ``<workdir>/logs/gmsh_<name>.log``, and nothing else. If omitted, writes into
+            ``./dump`` (deprecated).
         name (str, optional): base name of the written files. Defaults to "device".
         overwrite (bool, optional): write over existing outputs. If False, existing outputs raise
             FileExistsError. Defaults to False with ``workdir``, True with ``save`` or no workdir
@@ -304,8 +306,9 @@ class GMSHmaker():
 
         self.workdir = Path(workdir)
         self.save = self.workdir / "geo" / name
+        self.log_file = self.workdir / "logs" / f"gmsh_{name}.log"
         check_overwrite([self.workdir / f"{name}.yaml", self.save.with_suffix(".msh"),
-                         self.save.with_suffix(".geo_unrolled")],
+                         self.save.with_suffix(".geo_unrolled"), self.log_file],
                         legacy if overwrite is None else overwrite)
         self.save.parent.mkdir(parents=True, exist_ok=True)
         
@@ -342,6 +345,7 @@ class GMSHmaker():
         """
         start_gmsh_session()
         gmsh.model.add("DFG 3D")
+        gmsh.logger.start()  # independent of General.Terminal, so also with console output off
 
         if not self.debug_mode:
             self.disable_consoleOutput()
@@ -369,7 +373,16 @@ class GMSHmaker():
             print(f'Error during gmsh mesh creation: {e}')
             raise e
         finally:
+            self.write_log()
             end_gmsh_session()
+
+
+    def write_log(self):
+        """Writes the gmsh messages of this build to ``log_file`` (progress lines left out)."""
+        messages = gmsh.logger.get()
+        gmsh.logger.stop()
+        self.log_file.parent.mkdir(parents=True, exist_ok=True)
+        self.log_file.write_text("".join(m + "\n" for m in messages if not m.startswith("Progress:")))
 
 
     def build_gmsh_points(self, coordinates: list[tuple[float, float, float]], meshSize: float=0.0) -> list[int]:
@@ -1118,7 +1131,8 @@ class GMSHmaker():
             'meshfile': relative_posix(self.save.with_suffix(".msh"), self.workdir),
             'extrude': {k: asdict(v, dict_factory=custom_dict_factory) for (k, v) in self.extrude.items()},
             'physicalSurfaces': phys_surfaces,
-            'physicalVolumes': {k: v.get('group_id') for (k, v) in self.physicalVolumes.items()}
+            'physicalVolumes': {k: v.get('group_id') for (k, v) in self.physicalVolumes.items()},
+            'versions': tool_versions("gmsh"),  # record only; not read by later steps
         }
         with open(self.workdir / f"{self.save.name}.yaml", 'w') as file:
             yaml.safe_dump(gmsh_config, file, sort_keys=False, indent=3)

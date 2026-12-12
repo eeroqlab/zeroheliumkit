@@ -76,6 +76,12 @@ Changes
 - .geo_unrolled files reference their .xao by file name instead of a cwd-relative path, so they open
   after the folder is moved; HeliumSurfaceFreeFEM(save_edp=True) writes the mesh path relative to
   its savedir (run it from there)
+- provenance: new zeroheliumkit.tool_versions() returns the versions of Python, ZeroHeliumKit (plus the
+  git commit of an editable install, "-dirty" with uncommitted changes), gmsh and FreeFem++
+    >>> zhk.tool_versions()             # all;  zhk.tool_versions("gmsh") for some
+  - recorded as `versions` in the mesh YAML (kept as `mesh_versions` in freefem.yaml), and as
+    `Versions` and `Config File` in metadata.yaml (FreeFem++ version of the executable that ran)
+  - GMSHmaker writes the gmsh messages of each build to <workdir>/logs/gmsh_<name>.log
 - docs: gmshfem notebook uses workdir (dump/mesh, dump/heliumsurface, dump/ff)
 
 0.6.1

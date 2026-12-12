@@ -54,10 +54,13 @@ def test_gmshmaker_writes_only_into_workdir(tmp_path, elsewhere, no_warnings):
 
     assert list(elsewhere.iterdir()) == []
     written = {p.relative_to(tmp_path / "mesh").as_posix() for p in (tmp_path / "mesh").rglob("*")}
-    assert {"dev.yaml", "geo", "geo/dev.geo_unrolled"} <= written
-    assert all(p == "geo" or p.startswith(("dev.", "geo/dev.")) for p in written), written
+    assert {"dev.yaml", "geo", "geo/dev.geo_unrolled", "logs", "logs/gmsh_dev.log"} <= written
+    assert all(p in ("geo", "logs", "logs/gmsh_dev.log") or p.startswith(("dev.", "geo/dev."))
+               for p in written), written
     config = yaml.safe_load((tmp_path / "mesh" / "dev.yaml").read_text())
     assert config["meshfile"] == "geo/dev.msh"  # relative to the YAML's folder
+    assert config["versions"]["gmsh"].startswith("5.") or config["versions"]["gmsh"].startswith("4.")
+    assert "Info" in (tmp_path / "mesh" / "logs" / "gmsh_dev.log").read_text()
 
 
 def test_gmshmaker_refuses_to_overwrite(tmp_path):
@@ -109,6 +112,14 @@ def test_solver_config_goes_to_its_own_folder(tmp_path, box_mesh_dir, elsewhere,
     assert list(elsewhere.iterdir()) == []
 
 
+def test_solver_config_keeps_mesh_versions_under_their_own_name(tmp_path, box_mesh_dir):
+    config = yaml.safe_load(box_mesh_dir.read_text()) | {"versions": {"gmsh": "5.0.0"}}
+    box_mesh_dir.write_text(yaml.safe_dump(config))
+    ffc = FFconfigurator(config_file=str(box_mesh_dir), workdir=tmp_path / "run", **BOX_SETTINGS)
+    merged = yaml.safe_load(ffc.output_file.read_text())
+    assert merged["mesh_versions"] == {"gmsh": "5.0.0"} and "versions" not in merged
+
+
 def test_solver_config_refuses_to_overwrite(tmp_path, box_config):
     with pytest.raises(FileExistsError):
         FFconfigurator(config_file=str(tmp_path / "mesh" / "box.yaml"), workdir=box_config.parent,
@@ -118,6 +129,8 @@ def test_solver_config_refuses_to_overwrite(tmp_path, box_config):
 
 
 def test_solver_may_share_the_mesh_folder(box_mesh_dir, no_warnings):
+    (box_mesh_dir.parent / "logs").mkdir()
+    (box_mesh_dir.parent / "logs" / "gmsh_box.log").write_text("Info: ...\n")  # GMSHmaker's log
     ffc = FFconfigurator(config_file=str(box_mesh_dir), workdir=box_mesh_dir.parent, **BOX_SETTINGS)
     assert yaml.safe_load(ffc.output_file.read_text())["meshfile"] == "geo/box.msh"
     FreeFEM(str(ffc.output_file))

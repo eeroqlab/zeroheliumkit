@@ -14,6 +14,7 @@ except _PackageNotFoundError:  # running from a source tree that is not installe
     __version__ = "unknown"
 
 from .design import *
+from .provenance import tool_versions
 
 from . import _legacy
 _legacy.install()  # pre-0.6.2 module paths (zeroheliumkit.src, .fem, .helpers) keep working
@@ -42,6 +43,7 @@ def __getattr__(name):
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 __all__ = [
+    "tool_versions",
     "Anchor",
     "MultiAnchor",
     "Skeletone",

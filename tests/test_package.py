@@ -44,6 +44,7 @@ CORE_ONLY = textwrap.dedent("""
         raise AssertionError("GMSHmaker imported without gmsh")
 
     from zeroheliumkit.analysis import FieldAnalyzer  # needs only core dependencies
+    assert zhk.tool_versions("gmsh")["gmsh"] is None
     print("ok")
 """)
 

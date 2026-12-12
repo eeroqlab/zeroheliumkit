@@ -142,6 +142,8 @@ class FFconfigurator():
             gmsh_config = yaml.safe_load(file)
 
         mesh_dir = Path(self.config_file).parent
+        if 'versions' in gmsh_config:  # the record of the mesh step, kept under its own name
+            gmsh_config['mesh_versions'] = gmsh_config.pop('versions')
         if self.workdir is None:
             warnings.warn("FFconfigurator without workdir= rewrites the mesh config in place and the "
                           "FreeFEM run then writes into the mesh folder. Pass workdir= to keep the "

@@ -31,11 +31,13 @@ class ResultGatherer():
             savedir: str | Path,
             result_files: dict,
             extract_opt: list[dict],
-            remove_files: bool=False
+            remove_files: bool=False,
+            record: dict=None
             ):
         self.savedir = savedir
         self.result_files = result_files   
         self.extract_opt = extract_opt             
+        self.record = record or {}  # added to metadata.yaml as is, e.g. versions
         self.gather_results(remove_files)
 
 
@@ -93,6 +95,7 @@ class ResultGatherer():
 
         yaml_data['Capacitance Matrix'] = self.gather_cm_results(remove)
         yaml_data['Control Electrodes'] = [ename for ename, _ in self.result_files["cm"]]
+        yaml_data |= self.record
 
         with open(self.savedir.parent / "metadata.yaml", 'w') as f:
             yaml.dump(yaml_data, f, sort_keys=False, default_flow_style=False)
@@ -141,7 +144,7 @@ class FreeFemResultParser():
         Prints a formatted table of selected metadata attributes using the tabulate library.
         """
 
-        exclude_list = ["Capacitance Matrix", "Control Electrodes"]
+        exclude_list = ["Capacitance Matrix", "Control Electrodes", "Config File", "Versions"]
         meta = {k: v for k, v in self.metadata.items() if k not in exclude_list}
         col_names = list(meta.keys())
         row_names = meta[col_names[0]].keys()

@@ -9,6 +9,7 @@ import pytest
 import yaml
 
 from zeroheliumkit.freefem.edp import EDPpreparer, freefem_relpath
+from zeroheliumkit.freefem.results import FreeFemResultParser
 from zeroheliumkit.freefem.runner import (FreeFEM, FreeFEMrunner, FreeFemError, available_cores,
                                          run_edp)
 
@@ -172,6 +173,9 @@ def check_parallel_plate_results(workdir: Path):
     assert np.sign(cm[0, 0]) == -np.sign(cm[0, 1])
     assert (workdir / "results" / "phi.parquet").exists()
     assert not list((workdir / "edp").glob("*.npy"))  # raw files removed
+    assert meta["Config File"] == "freefem.yaml"
+    assert meta["Versions"]["freefem"].startswith("FreeFem++ v")
+    FreeFemResultParser(workdir / "metadata.yaml")  # its table skips the record entries
 
 
 @pytest.mark.freefem
