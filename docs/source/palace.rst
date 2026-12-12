@@ -3,7 +3,7 @@ AWS Palace
 
 This module provides functionality for preparing json config file to run AWS Palace.
 
-.. currentmodule:: zeroheliumkit.fem.palacer
+.. currentmodule:: zeroheliumkit.palace.palacer
 
 
 .. autosummary::

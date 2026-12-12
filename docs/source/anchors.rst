@@ -3,7 +3,7 @@ Anchors
 
 The following classes exist in the Anchors module for anchor and skeletone handling:
 
-.. currentmodule:: zeroheliumkit.src.anchors
+.. currentmodule:: zeroheliumkit.design.anchors
 
 .. autosummary::
    :toctree: reference/

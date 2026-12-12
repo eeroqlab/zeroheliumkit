@@ -38,7 +38,7 @@ Creating anchors and routes [basics](docs/source/notebooks/basics.ipynb):
 <img src="docs/source/_static/anchors_routes.png" alt="zhk_logo" width="500"/>
 </p>
 
-Creating mesh and Caculating electrostatic potential distribution [fem](docs/source/notebooks/gmsh+fem.ipynb):
+Creating mesh and calculating electrostatic potential distribution [fem](docs/source/notebooks/gmshfem.ipynb):
 <p align="center">
 <img src="docs/source/_static/fig1.png" alt="zhk_logo" width="500"/>
 </p>

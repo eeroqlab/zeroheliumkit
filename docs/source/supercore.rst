@@ -4,7 +4,7 @@ Supercore contains the SuperStructure and ContinuousLineBuilder classes.
 
 **Classes:**
 
-.. currentmodule:: zeroheliumkit.src.supercore
+.. currentmodule:: zeroheliumkit.design.supercore
 
 .. autosummary::
    :toctree: reference/
@@ -13,3 +13,4 @@ Supercore contains the SuperStructure and ContinuousLineBuilder classes.
    ObjsAlongConfig
    RoutingConfig
    SuperStructure
+   GeomCollection

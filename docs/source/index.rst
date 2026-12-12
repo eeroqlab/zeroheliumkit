@@ -45,8 +45,7 @@ to perform electric field calculations on designed geometrical structures.
    plotting
    routing
    importing
-   gmsher
-   freefemer
-   heliumsurface
-   fieldreader
-   palacer
+   mesh
+   freefem
+   analysis
+   palace

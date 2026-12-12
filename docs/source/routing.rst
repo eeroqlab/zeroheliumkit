@@ -2,7 +2,7 @@ Routing
 ===========
 Routing contains a collection of functions for routing in a network. Provides methods for creating fillet routing lines and Bezier curves between two anchor points.
 
-.. currentmodule:: zeroheliumkit.src.routing
+.. currentmodule:: zeroheliumkit.design.routing
 
 .. autosummary::
    :toctree: functions/ 
