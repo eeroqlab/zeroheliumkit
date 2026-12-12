@@ -86,11 +86,6 @@ Deferred work. Each entry: what, why it was deferred, where to start.
 
 ## Docs
 
-- [ ] **`export` notebook uses the old GDS API** (found 2026-12-12 while writing `docs/docs.md`).
-  It calls `t.export_gds("test", layer_cfg)`, but the second argument is now `exclude`, so every
-  layer is left out; and `Reader_GDS(...).geometries` no longer exists (now
-  `extract_geometries(cell, registry)`). `docs/docs.md` section 3.1.6 shows the current API.
-
 - [ ] **Update the Sphinx docs** (to discuss, 2026-12-12). `docs/docs.md` is the hand-written
   guide (install, quick start, tutorial, cookbook, concepts, API map); the Sphinx pages in
   `docs/source/` are still mostly autosummary lists with a 3-line `user_manual.rst`. Options:
