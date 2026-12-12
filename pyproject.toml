@@ -1,14 +1,14 @@
 [build-system]
-requires = ["pdm-backend >= 2.4.0", "setuptools>=68", "wheel"]
+requires = ["pdm-backend >= 2.4.0"]
 build-backend = "pdm.backend"
 
 [project]
 name = "zeroheliumkit"
-version = "0.6.0"
+version = "0.6.2"
 authors = [
   { name="Niyaz Beysengulov", email="nbeysengulov@eeroq.com" },
 ]
-description = "--"
+description = "Planar geometry design for microfabricated chips, with gmsh meshing and FreeFEM/Palace field simulations"
 readme = "README.md"
 requires-python = ">=3.11"
 classifiers = [
@@ -18,14 +18,54 @@ classifiers = [
 license = "MIT"
 license-files = ["LICENSE*"]
 
+# geometry design, plotting and GDS/DXF/SVG import-export
+dependencies = [
+    "shapely>=2.0.2",
+    "numpy>=1.24.3",
+    "matplotlib>=3.7.1",
+    "scipy>=1.11.4",
+    "tabulate>=0.9.0",
+    "gdstk>=0.9",
+    "ezdxf>=1.0.3",
+    "svgpathtools>=1.6.1",
+]
+
+[project.optional-dependencies]
+# 3D geometry and meshing (GMSHmaker, GMSHmaker2D)
+mesh = [
+    "gmsh>=4.15",
+    "alive_progress>=3.1.1",
+    "PyYAML>=6.0.1",
+]
+# FreeFEM script generation, runs and result parsing (FreeFEM++ itself is installed separately)
+freefem = [
+    "polars>=1.31.0",
+    "PyYAML>=6.0.1",
+    "psutil>=7.0.0",
+    "ipywidgets>=3.0.0",
+]
+# interactive matplotlib in notebooks
+notebook = [
+    "ipympl",
+]
+all = [
+    "zeroheliumkit[mesh,freefem,notebook]",
+]
+dev = [
+    "zeroheliumkit[all]",
+    "pytest>=8",
+    "build",
+]
+
 [project.urls]
 Homepage = "https://github.com/eeroqlab/zeroheliumkit"
+Documentation = "https://zeroheliumkit.readthedocs.io"
+
+[tool.pdm.build]
+excludes = ["**/.DS_Store"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = [
     "freefem: needs a FreeFem++ installation (skipped if none is found)",
 ]
-
-[tool.setuptools]
-packages = { find = { include = ['src', 'helpers', 'fem'] } }

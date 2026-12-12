@@ -2,6 +2,7 @@
 .settings/
 .vscode/
 .pdm-build/
+dist/
 *egg-info/
 build/
 dev/
@@ -26,4 +27,4 @@ _autosummary/
 *.bak
 
 # exceptions
-!requirements.txt
+!docs/requirements.txt

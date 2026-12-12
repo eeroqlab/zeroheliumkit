@@ -18,6 +18,14 @@ Changes
                     gmsh.finalize(); fixes abort on the 2nd GMSHmaker/GMSHmaker2D call with MPI builds of gmsh
                   - known issue: with p4est builds, meshing with AutomaticMeshSizeField still works once per process
 - added pytest test suite (tests/), run with `python -m pytest`
+- packaging - pyproject.toml is the single source of version and dependencies;
+              zeroheliumkit.__version__ is read from the installed package metadata
+            - optional extras: core install covers geometry design; `[mesh]` gmsh meshing,
+              `[freefem]` FreeFEM runs and parsing, `[notebook]` interactive plotting, `[all]`, `[dev]`
+                >>> pip install -e ".[all]"
+            - `import zeroheliumkit` no longer imports the fem modules; zeroheliumkit.GMSHmaker etc.
+              still work (loaded on first use), and a missing extra gives an install hint
+            - removed setup.py, requirements.txt and the built wheels in dist/
 
 0.6.1
 ----------------

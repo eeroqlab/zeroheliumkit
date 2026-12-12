@@ -28,4 +28,6 @@ python:
     - requirements: docs/requirements.txt
     - method: pip
       path: .           # install your package (supports src/ layout via pyproject)
+      extra_requirements:
+        - all         # runtime dependencies come from pyproject.toml
     
