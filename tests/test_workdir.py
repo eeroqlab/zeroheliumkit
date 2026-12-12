@@ -5,6 +5,7 @@ import subprocess
 import sys
 import textwrap
 import warnings
+from pathlib import Path
 
 import pytest
 import yaml
@@ -194,3 +195,64 @@ def test_helium_surface_mesh_path_is_relative_to_the_run_folder(tmp_path, box_me
 
     assert 'gmshload("../elsewhere/hs/geo/surf.msh")' in code
     assert "__HELIUM_SURFACE_MESH__" not in code
+
+
+# ---------------------------------------------------------
+# moved folders (brief R3)
+# ---------------------------------------------------------
+
+def test_moved_geo_unrolled_still_opens(tmp_path, elsewhere):
+    import shutil
+    import gmsh
+    from zeroheliumkit.mesh.session import end_gmsh_session, start_gmsh_session
+
+    build_geometry(workdir="mesh", name="dev")  # cwd-relative workdir, as in notebooks
+    geo = elsewhere / "mesh" / "geo" / "dev.geo_unrolled"
+    assert geo.read_text().splitlines()[0] == 'Merge "dev.geo_unrolled.xao";'
+
+    shutil.move(str(elsewhere / "mesh"), tmp_path / "moved")
+    start_gmsh_session()
+    try:
+        gmsh.open(str(tmp_path / "moved" / "geo" / "dev.geo_unrolled"))
+        assert len(gmsh.model.getEntities(3)) == 3  # wafer, trap, vacuum
+    finally:
+        end_gmsh_session()
+
+
+def make_square_mesh_2d(path):
+    import gmsh
+    from zeroheliumkit.mesh.session import end_gmsh_session, start_gmsh_session
+    start_gmsh_session()
+    try:
+        gmsh.option.setNumber("General.Terminal", 0)
+        gmsh.model.add("square")
+        surf = gmsh.model.occ.addRectangle(0, 0, 0, 4, 4)
+        gmsh.model.occ.synchronize()
+        gmsh.model.addPhysicalGroup(1, [t for _, t in gmsh.model.getBoundary([(2, surf)])], tag=1)
+        gmsh.model.addPhysicalGroup(2, [surf], tag=1)
+        gmsh.option.setNumber("Mesh.MeshSizeMax", 0.5)
+        gmsh.model.mesh.generate(2)
+        gmsh.option.setNumber("Mesh.MshFileVersion", 2.2)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        gmsh.write(str(path))
+    finally:
+        end_gmsh_session()
+
+
+@pytest.mark.freefem
+def test_saved_helium_surface_edp_runs_from_moved_folder(tmp_path, elsewhere, freefem_path):
+    import shutil
+    from zeroheliumkit.freefem import HeliumSurfaceFreeFEM
+    from zeroheliumkit.freefem.runner import run_edp
+
+    make_square_mesh_2d(elsewhere / "hs" / "geo" / "surf.msh")
+    HeliumSurfaceFreeFEM({"meshname": "hs/geo/surf.msh", "savedir": "hs",
+                          "physicalLines": [{"id": 1, "value": 0}]}, save_edp=True)
+    edp = elsewhere / "hs" / "edp" / "surf.edp"
+    assert 'gmshload("geo/surf.msh")' in edp.read_text()
+
+    moved = tmp_path / "moved"
+    shutil.move(str(elsewhere / "hs"), moved)
+    exe = str(Path(freefem_path) / "FreeFem++")
+    run_edp(moved / "edp" / "surf.edp", exe, moved, moved / "logs" / "surf.log")
+    assert "Helium Surface Calculations are finished" in (moved / "logs" / "surf.log").read_text()

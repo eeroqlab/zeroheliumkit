@@ -16,6 +16,9 @@ gmsh is initialized without reading those config files, so the same inputs give 
 for every user (personal gmsh settings would otherwise change mesh options).
 """
 
+import re
+from pathlib import Path
+
 import gmsh
 
 # Every numeric option ZHK sets (tests/test_gmsh_session.py checks this list against the
@@ -61,3 +64,21 @@ def end_gmsh_session():
     """Releases the models of the finished build. gmsh itself stays initialized."""
     if gmsh.isInitialized():
         gmsh.clear()
+
+
+def write_geo_unrolled(path):
+    """
+    Writes the current model to ``path`` (a ``.geo_unrolled`` file).
+
+    With OpenCASCADE geometry gmsh also writes ``<path>.xao`` and references it from the
+    ``.geo_unrolled`` with the path as given, i.e. relative to the current working directory.
+    gmsh resolves ``Merge`` paths relative to the ``.geo`` file, so the reference is rewritten to
+    the bare file name: the folder can then be moved and opened from anywhere.
+    """
+    path = Path(path)
+    gmsh.write(str(path))
+    text = path.read_text()
+    fixed = re.sub(r'^Merge "([^"]*)";', lambda m: f'Merge "{Path(m.group(1)).name}";',
+                   text, flags=re.MULTILINE)
+    if fixed != text:
+        path.write_text(fixed)

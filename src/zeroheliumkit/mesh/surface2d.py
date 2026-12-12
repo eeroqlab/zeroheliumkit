@@ -12,7 +12,7 @@ from shapely import Polygon, MultiPolygon, get_coordinates
 from pathlib import Path
 
 from ..design import Structure, Entity
-from .session import start_gmsh_session, end_gmsh_session
+from .session import start_gmsh_session, end_gmsh_session, write_geo_unrolled
 from .._legacy import renamed_kwargs
 
 
@@ -262,7 +262,7 @@ class GMSHmaker2D():
         Generates and writes the geometry definition to a file in GMSH format.
         """
         path = self.savedir / Path(self.filename)
-        gmsh.write(str(path.with_suffix(".geo_unrolled")))
+        write_geo_unrolled(path.with_suffix(".geo_unrolled"))
     
     def create_mesh(self, dim=2, print_progress=True):
         """

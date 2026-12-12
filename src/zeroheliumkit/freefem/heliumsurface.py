@@ -13,6 +13,7 @@ from pathlib import Path
 from platform import system
 
 from ..physics.constants import alpha, rho, g
+from .._workdir import relative_posix
 
 # stands for the mesh path in the script of get_code_config; EDPpreparer replaces it with the
 # path relative to the run folder the script ends up in
@@ -51,7 +52,9 @@ class HeliumSurfaceFreeFEM():
     
     Args:
         fem_config (dict): Configuration dictionary containing mesh and simulation parameters.
-        save_edp (bool, optional): If True, saves the generated FreeFEM script to a file. Defaults to False.
+        save_edp (bool, optional): If True, saves the generated FreeFEM script to
+            ``<savedir>/edp/<mesh name>.edp``. Its mesh path is relative to ``savedir``, so run it
+            from there (``cd <savedir> && FreeFem++ edp/<mesh name>.edp``). Defaults to False.
     """
 
     def __init__(self,
@@ -62,7 +65,8 @@ class HeliumSurfaceFreeFEM():
             meshfile_path = Path(fem_config['meshname'])
             path = Path(fem_config['savedir']) / Path("edp")
             path.mkdir(parents=True, exist_ok=True)
-            self.save_edp(path / Path(meshfile_path.stem))
+            self.save_edp(path / Path(meshfile_path.stem),
+                          meshfile_path=relative_posix(meshfile_path, fem_config['savedir']))
 
 
     def create_edp(self, meshfile_path: str = None):
@@ -106,15 +110,16 @@ class HeliumSurfaceFreeFEM():
         return code
 
 
-    def save_edp(self, filename: str):
+    def save_edp(self, filename: str, meshfile_path: str = None):
         """
         Saves the generated FreeFEM script to a file.
         
         Args:
             filename (str): The name of the file to save the script to (without extension).
+            meshfile_path (str, optional): The mesh path to write into the script; see create_edp.
         """
         with open(str(filename) + ".edp", 'w') as f:
-            edp_code = self.create_edp()
+            edp_code = self.create_edp(meshfile_path)
             f.write(edp_code)
 
 

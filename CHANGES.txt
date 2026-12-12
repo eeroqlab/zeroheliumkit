@@ -73,6 +73,9 @@ Changes
 - bug fixes: helium surface curvature in FreeFEM runs (ExtractConfig with HeliumSurfaceFreeFEM.get_code_config)
              failed to find its mesh since FreeFEM runs in the run folder; the mesh path is now written
              relative to the run folder. GMSHmaker2D creates its geo/ folder itself
+- .geo_unrolled files reference their .xao by file name instead of a cwd-relative path, so they open
+  after the folder is moved; HeliumSurfaceFreeFEM(save_edp=True) writes the mesh path relative to
+  its savedir (run it from there)
 - docs: gmshfem notebook uses workdir (dump/mesh, dump/heliumsurface, dump/ff)
 
 0.6.1

@@ -18,7 +18,7 @@ from tabulate import tabulate
 from pathlib import Path
 
 from ..design import Layer
-from .session import start_gmsh_session, end_gmsh_session
+from .session import start_gmsh_session, end_gmsh_session, write_geo_unrolled
 from .._workdir import check_overwrite, warn_cwd_fallback, relative_posix
 from .._legacy import renamed_attribute
 
@@ -1009,8 +1009,7 @@ class GMSHmaker():
         print("here3")
 
     def create_geo(self):
-        path = self.save.with_suffix(".geo_unrolled")
-        gmsh.write(str(path))
+        write_geo_unrolled(self.save.with_suffix(".geo_unrolled"))
 
 
     def create_mesh(self, dim=2):
