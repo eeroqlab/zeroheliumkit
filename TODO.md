@@ -76,11 +76,6 @@ Deferred work. Each entry: what, why it was deferred, where to start.
   `design.yaml` so stale results can be found. Fix belongs in simflow: hash the builder's module
   (or declared code files) and input files into the key.
 
-- [ ] **FreeFEM names must be FreeFEM identifiers** (found 2026-12-12). An `ExtractConfig` name
-  with `_` (`phi_xy`) becomes `ofstream phi_xy(...)` in the `.edp` and FreeFEM stops with a syntax
-  error. Check names in `ExtractConfig.__post_init__` (letters and digits). Also check electrode
-  names with `_`: they make the `C_<row>_<column>` keys of `read_freefem` ambiguous.
-
 - [ ] **Better error for a missing dielectric constant in FreeFEM** — `dielectric_constants` without
   an entry for a volume (e.g. METAL) fails with a bare `KeyError: 'METAL'` deep in `edp.py`.
 

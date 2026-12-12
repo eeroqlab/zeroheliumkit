@@ -5,6 +5,7 @@ Configuration of FreeFEM runs: what to extract (ExtractConfig), mesh adaptation
 (MeshAdaptationConfig), and FFconfigurator, which adds them to the GMSHmaker config YAML.
 """
 
+import re
 import warnings
 import yaml
 
@@ -24,6 +25,51 @@ config_quantity = {'phi': 'u',
                    'Ex': 'dx(u)',
                    'Ey': 'dy(u)',
                    'Ez': 'dz(u)'}
+
+
+# Extract names become FreeFEM variables in the .edp scripts (``ofstream <name>(...)``), so they
+# must be FreeFEM identifiers and must not be a name the scripts or FreeFEM already use.
+FREEFEM_IDENTIFIER = re.compile(r"[A-Za-z][A-Za-z0-9]*")
+SCRIPT_NAMES = frozenset({  # declared by the scripts ZHK generates (edp.py)
+    "Electro", "FunctionRegion", "Grad", "Th", "Vh", "Vh1", "u", "v", "i", "j", "m",
+    "ax1", "ax2", "ax3", "n1", "n2", "n3", "xmin", "xmax", "ymin", "ymax", "zcoords",
+    "numV", "electrodeid", "eps", "norm", "field", "dielectric", "charge", "cmextract",
+    "bbxmin", "bbxmax", "bbymin", "bbymax", "bbzmin", "bbzmax", "domainSize", "hmin", "hmax",
+    "errTarget", "nAdapt", "iter", "energy", "energyPrev", "energyFinal", "energyHistory",
+    "relCh", "relChange", "relChangeFinal", "bulkHeliumLevels", "bulkHeliumLevelDispScales",
+})
+FREEFEM_WORDS = frozenset({  # FreeFEM keywords and built-ins
+    "x", "y", "z", "N", "P", "pi", "label", "region", "nuTriangle", "nuEdge", "hTriangle",
+    "lenEdge", "area", "volume", "dx", "dy", "dz", "int1d", "int2d", "int3d", "on", "plot",
+    "if", "else", "for", "while", "break", "continue", "return", "end", "true", "false",
+    "int", "real", "complex", "bool", "string", "func", "macro", "load", "include", "problem",
+    "solve", "varf", "fespace", "mesh", "mesh3", "meshS", "meshL", "matrix", "ofstream",
+    "ifstream", "cout", "cin", "endl", "exec", "version", "verbosity",
+})
+
+
+def check_freefem_name(name, what: str = "extract name") -> None:
+    """Raises ValueError unless ``name`` can be a FreeFEM variable of the generated scripts."""
+    if not isinstance(name, str) or not FREEFEM_IDENTIFIER.fullmatch(name):
+        suggestion = re.sub(r"[^A-Za-z0-9]", "", str(name)).lstrip("0123456789")
+        hint = f", e.g. {suggestion!r}" if suggestion else ""
+        raise ValueError(f"{what} {name!r}: use letters and digits only, starting with a letter"
+                         f"{hint} (it becomes a FreeFEM variable; FreeFEM rejects '_' and other "
+                         f"characters with a syntax error)")
+    if name in SCRIPT_NAMES or name in FREEFEM_WORDS:
+        raise ValueError(f"{what} {name!r} is already a name in the FreeFEM scripts or in "
+                         f"FreeFEM itself; choose another (e.g. {name + 'map'!r})")
+
+
+def check_extract_names(extract_opt) -> None:
+    """Checks the names of FFconfigurator's ``extract_opt`` (ExtractConfigs or dicts): valid, distinct."""
+    entries = extract_opt if isinstance(extract_opt, list) else [extract_opt]
+    names = [e.name if isinstance(e, ExtractConfig) else e.get("name") for e in entries]
+    for name in names:
+        check_freefem_name(name)
+    repeated = sorted({n for n in names if names.count(n) > 1})
+    if repeated:
+        raise ValueError(f"extract names must be distinct; repeated: {', '.join(repeated)}")
 
 
 @dataclass
@@ -67,7 +113,9 @@ class ExtractConfig():
     Dataclass for storing extraction configuration parameters.
 
     Args:
-        name (str): The name of the extract config; acts as a label for the data configuration.
+        name (str): The name of the extract config: the results file is ``results/<name>.parquet``.
+            Letters and digits only, starting with a letter (it becomes a FreeFEM variable), and
+            not a name the FreeFEM scripts already use (e.g. ``u``, ``x``, ``eps``).
         quantity (str): The quantity to be extracted (e.g., 'phi', 'Ex', 'Ey', 'Ez', 'Cm').
         plane (str): The plane for extraction (e.g., 'xy', 'yz', 'xz', 'xyZ').
         coordinate1 (tuple): A tuple containing the start and end coordinates and the number of points for the first coordinate.
@@ -83,6 +131,7 @@ class ExtractConfig():
     curvature_config: dict = None
 
     def __post_init__(self):
+        check_freefem_name(self.name)
         if self.quantity not in config_quantity.keys():
             raise KeyError(f'unsupported extract quantity. Supported quantity types are {config_quantity}')
         if self.plane not in axis_ordering.keys():
@@ -138,6 +187,7 @@ class FFconfigurator():
     overwrite: bool = False
 
     def __post_init__(self):
+        check_extract_names(self.extract_opt)  # before anything is written
         with open(self.config_file, 'r') as file:
             gmsh_config = yaml.safe_load(file)
 

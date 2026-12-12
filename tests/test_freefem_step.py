@@ -82,3 +82,89 @@ def test_solve_freefem_end_to_end(tmp_path, box_mesh_dir, freefem_path, monkeypa
 
     with pytest.raises(FileExistsError):
         solve_freefem(box_mesh_dir.parent, yaml.safe_load(SOLVER_YAML), run, freefem_path=freefem_path)
+
+
+# ---------------------------------------------------------------- extract names
+
+def extract(name, **kwargs):
+    return ExtractConfig(name, "phi", "xy", (1, 9, 5), (1, 9, 4), 0.5, **kwargs)
+
+
+def test_extract_names_must_be_freefem_identifiers():
+    for name in ("phi", "phi2", "result1", "Ezxz"):
+        assert extract(name).name == name
+    with pytest.raises(ValueError, match=r"'phi_xy': use letters and digits only.*e.g. 'phixy'"):
+        extract("phi_xy")
+    for name in ("2phi", "phi-xy", "phi xy", "", "φ"):
+        with pytest.raises(ValueError, match="letters and digits only"):
+            extract(name)
+    for name in ("u", "x", "eps", "Th", "zcoords", "real"):  # names the scripts or FreeFEM use
+        with pytest.raises(ValueError, match="already a name"):
+            extract(name)
+
+
+def test_ffconfigurator_checks_dict_entries_and_repeats_before_writing(tmp_path, box_mesh_dir):
+    from zeroheliumkit.freefem.config import FFconfigurator
+    entry = {"name": "phi_xy", "quantity": "phi", "plane": "xy", "coordinate1": (1, 9, 5),
+             "coordinate2": (1, 9, 4), "coordinate3": [0.5]}
+    with pytest.raises(ValueError, match="'phi_xy'"):  # a dict entry skips ExtractConfig itself
+        FFconfigurator(config_file=str(box_mesh_dir), dielectric_constants={"VACUUM": 1.0},
+                       ff_polynomial=1, extract_opt=[entry], workdir=tmp_path / "a")
+    with pytest.raises(ValueError, match="repeated: phi"):
+        FFconfigurator(config_file=str(box_mesh_dir), dielectric_constants={"VACUUM": 1.0},
+                       ff_polynomial=1, extract_opt=[extract("phi"), entry | {"name": "phi"}],
+                       workdir=tmp_path / "b")
+    assert not (tmp_path / "a").exists() and not (tmp_path / "b").exists()
+
+
+def test_solve_freefem_reports_a_bad_name_before_running(tmp_path, box_mesh_dir):
+    cfg = yaml.safe_load(SOLVER_YAML)
+    cfg["extract_opt"][0]["name"] = "phi_xy"
+    with pytest.raises(ValueError, match="'phi_xy'"):
+        solve_freefem(box_mesh_dir.parent, cfg, tmp_path / "run")
+    assert not (tmp_path / "run").exists()
+
+
+# ---------------------------------------------------------------- electrode names
+
+def test_capacitance_keys_allow_underscores_but_not_clashing_keys():
+    from zeroheliumkit.freefem.step import capacitance_keys
+    keys = capacitance_keys(["gate_1", "res", "port1+"])
+    assert keys[("gate_1", "res")] == "C_gate_1_res" and len(set(keys.values())) == 9
+    with pytest.raises(ValueError, match=r"\('a_b', 'c'\) and \('a', 'b_c'\) both give the result key 'C_a_b_c'"):
+        capacitance_keys(["a_b", "c", "a", "b_c"])
+
+
+def with_electrodes(mesh_yaml, names):
+    config = yaml.safe_load(mesh_yaml.read_text())
+    config["physicalSurfaces"] = dict(zip(names, config["physicalSurfaces"].values()))
+    mesh_yaml.write_text(yaml.safe_dump(config))
+
+
+def test_solve_freefem_finds_clashing_electrode_names_before_running(tmp_path, box_mesh_dir):
+    config = yaml.safe_load(box_mesh_dir.read_text())
+    config["physicalSurfaces"] = {"a_b": 2, "c": 3, "a": 4, "b_c": 5}
+    box_mesh_dir.write_text(yaml.safe_dump(config))
+    with pytest.raises(ValueError, match="C_a_b_c"):
+        solve_freefem(box_mesh_dir.parent, yaml.safe_load(SOLVER_YAML), tmp_path / "run")
+    assert not (tmp_path / "run").exists()
+
+
+def test_read_freefem_refuses_clashing_keys(tmp_path):
+    (tmp_path / "metadata.yaml").write_text(yaml.safe_dump({
+        "Control Electrodes": ["a_b", "c", "a", "b_c"],
+        "Capacitance Matrix": [[1.0] * 4] * 4}))
+    with pytest.raises(ValueError, match="C_a_b_c"):
+        read_freefem(tmp_path)
+
+
+@pytest.mark.freefem
+def test_electrode_names_with_underscores_and_signs_run(tmp_path, box_mesh_dir, freefem_path):
+    with_electrodes(box_mesh_dir, ["bottom_plate", "top+"])
+    result = solve_freefem(box_mesh_dir.parent, yaml.safe_load(SOLVER_YAML), tmp_path / "run",
+                           cores=2, freefem_path=freefem_path)
+    assert set(result) == {"n_electrodes", "C_bottom_plate_bottom_plate", "C_bottom_plate_top+",
+                           "C_top+_bottom_plate", "C_top+_top+"}
+    parser = FreeFemResultParser(tmp_path / "run", show=False)
+    parser.load_data(tmp_path / "run" / "results", "phi")
+    assert set(parser.get_coupling_constants(0.5).data) == {"bottom_plate", "top+"}

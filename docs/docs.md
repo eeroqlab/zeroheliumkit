@@ -476,9 +476,11 @@ print(dot)
 
 - `dielectric_constants` needs every physical volume name of the mesh.
 - `extract_opt` saves fields on regular grids. `name` becomes a FreeFEM variable and file name:
-  use letters and digits only (no `_`; FreeFEM rejects it with a syntax error). `quantity` `phi`, `Ex`, `Ey` or `Ez`; `plane`
-  `xy`, `xz` or `yz`; `coordinate1`/`coordinate2` `[start, stop, points]` along the plane's two
-  axes; `coordinate3` the plane position, or a list of positions.
+  use letters and digits only, starting with a letter, and not a name the scripts already use
+  (`u`, `x`, `eps`, ...); `ExtractConfig` raises a `ValueError` otherwise, before anything runs.
+  `quantity` is `phi`, `Ex`, `Ey` or `Ez`; `plane` is `xy`, `xz` or `yz`;
+  `coordinate1`/`coordinate2` are `[start, stop, points]` along the plane's two axes;
+  `coordinate3` is the plane position, or a list of positions.
 - Optional: `msh_refinements` (refine the mesh n times with TetGen), `adaptation_config`
   (FreeFEM mesh adaptation, `MeshAdaptationConfig` fields).
 - Arguments, not config: `cores` (default: available cores, at most one per electrode; follows
@@ -729,7 +731,9 @@ gmsh, and FreeFem++ or Palace.
 - **Lengths** are in the units of the design, by convention micrometres. Palace configs set
   `Model.L0 = 1e-6` (metres per mesh unit) accordingly.
 - **Capacitances** from FreeFEM are in units of ε₀ · (design length unit): for micrometres,
-  1 unit = 8.854 aF. They are named `C_<row>_<column>` by electrode.
+  1 unit = 8.854 aF. They are named `C_<row>_<column>` by electrode. Electrode names may contain
+  `_` (`gate_1` gives `C_gate_1_res`), as long as no two pairs give the same key: electrodes `a_b`,
+  `c`, `a` and `b_c` would both give `C_a_b_c`, so `solve_freefem` refuses them before it runs.
 - **Sign convention:** FreeFEM's matrix comes out with negative diagonal and positive off-diagonal
   entries (each charge is a surface integral of ε E·n with the mesh's normal orientation); use
   magnitudes when comparing with the usual Maxwell matrix. The two mutual entries
@@ -1131,6 +1135,7 @@ polygons. `AutomaticMeshSizeFieldSettings` (adaptive meshing) is experimental an
 | Name | Does |
 |---|---|
 | `solve_freefem(mesh, config, workdir, *, overwrite=False, cores=None, freefem_path=None, timeout=None, retry=0) -> dict` | the FreeFEM step; returns `n_electrodes` and `C_<row>_<column>` |
+| `step.capacitance_keys(electrodes) -> dict` (in `zeroheliumkit.freefem.step`) | the `C_<row>_<column>` key of each electrode pair; `ValueError` if two pairs share one |
 | `read_freefem(run_dir) -> dict` | the same scalars from a finished run folder |
 | `FFconfigurator(config_file, dielectric_constants, ff_polynomial, extract_opt, msh_refinements=None, adaptation_config=None, workdir=None, overwrite=False)` | writes `freefem.yaml` for a mesh; `.output_file` |
 | `ExtractConfig(name, quantity, plane, coordinate1, coordinate2, coordinate3)` | a field to save: `quantity` in `phi`, `Ex`, `Ey`, `Ez`; `plane` in `xy`, `xz`, `yz`; `coordinate1/2 = (start, stop, num)`; `coordinate3` the plane position(s), or a helium curvature config |
@@ -1260,8 +1265,9 @@ paths, so results no longer depend on the notebook's working directory.
 
 | Message | Cause and fix |
 |---|---|
+| `ValueError: electrode pairs (...) and (...) both give the result key 'C_...'` | two electrode pairs would share a `C_<row>_<column>` key; rename an electrode, e.g. without `_` |
 | `KeyError: 'METAL'` (or another volume name) | `dielectric_constants` needs every physical volume name, metal included |
-| `FreeFemError ... syntax error` | an `extract_opt` name with `_` or other characters FreeFEM does not allow in identifiers; use letters and digits |
+| `ValueError: extract name 'phi_xy': use letters and digits only ...` | extract names become FreeFEM variables: letters and digits, starting with a letter, and not a name FreeFEM or the scripts already use; the message suggests one |
 | `FreeFemError` with another message | the log it names (`logs/ff_<electrode>.log`) has FreeFEM's output; run that `.edp` by hand from the run folder to debug |
 | capacitances differ from expectations by a sign | see the sign convention in [4.4](#44-units-and-conventions) |
 | a notebook cell `await run.run()` fails outside Jupyter | use `run_sync()` in scripts |

@@ -75,14 +75,42 @@ def solve_freefem(mesh: str | Path, config: Mapping, workdir: str | Path, *,
 
     Raises:
         FreeFemError: if a FreeFem++ run failed, with its log path and last lines.
+        ValueError: if two electrode pairs would get the same ``C_<row>_<column>`` key (see
+            :func:`capacitance_keys`); checked before anything is written.
     """
-    ffc = FFconfigurator(config_file=str(find_mesh_config(mesh)), workdir=workdir,
-                         overwrite=overwrite, **solver_settings(config))
+    mesh_config = find_mesh_config(mesh)
+    settings = solver_settings(config)
+    # electrode names that would give two capacitances the same key: found before anything runs
+    capacitance_keys(list((yaml.safe_load(mesh_config.read_text()) or {}).get("physicalSurfaces") or {}))
+    ffc = FFconfigurator(config_file=str(mesh_config), workdir=workdir,
+                         overwrite=overwrite, **settings)
     run = FreeFEM(ffc.output_file, overwrite=overwrite)
     if cores is None:
         cores = max(1, min(available_cores(), len(run.ffrunner.edp_files)))
     run.run_sync(cores=cores, freefem_path=freefem_path, timeout=timeout, retry=retry)
     return read_freefem(workdir)
+
+
+def capacitance_keys(electrodes: list[str]) -> dict[tuple[str, str], str]:
+    """
+    The scalar key ``C_<row>_<column>`` of each electrode pair.
+
+    Electrode names may contain ``_``, but then two pairs can give the same key: electrodes
+    ``a_b``, ``c``, ``a`` and ``b_c`` both give ``C_a_b_c``. That raises ValueError, naming the
+    pairs, instead of one value silently replacing the other.
+    """
+    keys, seen = {}, {}
+    for row in electrodes:
+        for col in electrodes:
+            key = f"C_{row}_{col}"
+            if key in seen:
+                raise ValueError(
+                    f"electrode pairs {seen[key]} and {(row, col)} both give the result key {key!r}; "
+                    f"rename an electrode (e.g. without '_'). The matrix itself is still in "
+                    f"metadata.yaml (FreeFemResultParser(run).get_capacitance_matrix())")
+            seen[key] = (row, col)
+            keys[(row, col)] = key
+    return keys
 
 
 def read_freefem(run_dir: str | Path) -> dict:
@@ -93,14 +121,18 @@ def read_freefem(run_dir: str | Path) -> dict:
         dict: ``n_electrodes`` and the capacitance matrix as ``C_<row>_<column>`` entries named
         by electrode (units of eps0 * um, i.e. 8.854e-18 F for geometry in um). Field results
         stay in ``results/``; load them with FreeFemResultParser.
+
+    Raises:
+        ValueError: if two electrode pairs give the same key (see :func:`capacitance_keys`).
     """
     metadata_file = Path(run_dir) / "metadata.yaml"
     if not metadata_file.is_file():
         raise FileNotFoundError(f"no finished FreeFEM run in {run_dir} (metadata.yaml is missing)")
     metadata = yaml.safe_load(metadata_file.read_text())
     electrodes = metadata["Control Electrodes"]
+    keys = capacitance_keys(electrodes)
     scalars = {"n_electrodes": len(electrodes)}
     for row_name, row in zip(electrodes, metadata["Capacitance Matrix"]):
         for col_name, value in zip(electrodes, row):
-            scalars[f"C_{row_name}_{col_name}"] = float(value)
+            scalars[keys[(row_name, col_name)]] = float(value)
     return scalars
