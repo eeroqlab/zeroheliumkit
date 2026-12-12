@@ -28,34 +28,9 @@ from pathlib import Path
 
 import yaml
 
+from .._steps import available_cores, find_mesh_config, plain as _plain
 from .config import ExtractConfig, MeshAdaptationConfig, FFconfigurator
-from .runner import FreeFEM, available_cores
-
-
-def _plain(value):
-    if isinstance(value, Mapping):
-        return {str(k): _plain(v) for k, v in value.items()}
-    if isinstance(value, (list, tuple)) or type(value).__name__ == "ListConfig":
-        return [_plain(v) for v in value]
-    return value
-
-
-def find_mesh_config(mesh: str | Path) -> Path:
-    """
-    The mesh config YAML: ``mesh`` itself if it is a file, else the one GMSHmaker wrote in the
-    folder ``mesh`` (the only YAML there with a ``meshfile``).
-    """
-    mesh = Path(mesh)
-    if mesh.is_file():
-        return mesh
-    if not mesh.is_dir():
-        raise FileNotFoundError(f"mesh folder or config not found: {mesh}")
-    found = [p for p in sorted(mesh.glob("*.yaml"))
-             if isinstance(cfg := yaml.safe_load(p.read_text()), dict) and "meshfile" in cfg]
-    if len(found) != 1:
-        raise ValueError(f"expected one mesh config (*.yaml with 'meshfile') in {mesh}, found "
-                         f"{[p.name for p in found]}; pass the YAML path instead")
-    return found[0]
+from .runner import FreeFEM
 
 
 def solver_settings(config: Mapping) -> dict:

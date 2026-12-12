@@ -29,22 +29,41 @@ Deferred work. Each entry: what, why it was deferred, where to start.
   parallel meshings in one cwd write the same files). Never `os.chdir` to fix it; check whether
   the newer gmsh still writes them or has an option to turn them off. Until then
   `tests/test_mesh_step.py` runs its meshing subprocess with a scratch cwd.
+  The palace notebook cannot run here until then (2026-12-12): its first meshing aborts in
+  p4est (`p8est_save DFG 3D.p4est`: "Abort: write quadrants" after refining to 134M quadrants)
+  and kills the kernel; its mesh settings are the same as before the Palace rewrite.
 
 - [ ] **GMSHmaker2D writes no gmsh log** (GMSHmaker writes `logs/gmsh_<name>.log`).
   Its build is spread over `__init__`, `create_mesh()` and `finalize()`, so the logger needs a
   start/stop around those. The notebook's "Boolean fragments skipped" warning comes from here.
 
 - [ ] **Mesh `.msh` format / gmsh options** — no change planned; revisit with the gmsh upgrade.
+  GMSHmaker writes ASCII MSH 2.2, which Palace 0.14 reads (tested in `tests/test_palace.py`).
+
+## Design
+
+- [ ] **`Skeletone.add` fails on a zero-length segment** (found 2026-12-12): `append_line` takes
+  `line2.boundary.geoms[0]`, which is empty for a zero-length LineString (IndexError). The Palace
+  notebook (`distance_from_waveguide: 0`) now skips the segment. Option: ignore zero-length lines
+  in `append_line`. Start: `design/utils.py`.
 
 ## Solvers
 
-- [ ] **Palace runner rewrite** — after brief step 5, before step 6 (`zeroheliumkit.sim`).
-  Today: opens a Terminal window via osascript, no log, no exit-code check, builds
-  `exec_path -np N` itself, paths relative to cwd. Needs: blocking subprocess with log and
-  FreeFemError-like exception (R6), launcher `mpirun`/`srun`/none + np (R5), config as a dict that
-  mirrors Palace's JSON with ZHK filling only `Model.Mesh` and `Problem.Output` (R5), workdir and
-  relative paths (R1, R3). Write the shared subprocess wrapper together with it (FreeFEM's
-  `run_edp` is the model). Needs a Palace install/container/cluster to test end to end.
+- [ ] **Palace parsers for Electrostatic and Probe** (deferred 2026-12-12; FreeFEM covers both
+  for now). `read_palace` gives scalars for Eigenmode and Driven only; `load_table` reads any
+  table. Electrostatic: `C_<terminal>_<terminal>` from `terminal-C.csv` named by the Terminal's
+  group, plus the ground row/column from row sums, same shape as `read_freefem` (then add the
+  parallel-plate cross-check against FreeFEM). Probe: E-field at the electron position from
+  `probe-E.csv` (with `PostProProbeConfigurator`'s grid). Also `port-EPR.csv` (not produced in the
+  tests so far). Start: `palace/results.py`.
+
+- [ ] **Driven scalars** — `read_palace` returns only `n_freq`, `f_min`, `f_max` for Driven runs;
+  decide a summary (e.g. resonance frequency and depth of S21) when a study needs one.
+
+- [ ] **Palace field plots** — slices of `postpro/paraview/*.pvd` (E-field at the helium
+  surface) need pyvista; an optional extra, later.
+
+- [ ] **Remove the deprecated Palace dataclasses and `PalaceRunner`** in 0.7.
 
 - [ ] **MPI FreeFEM (`ff-mpirun`) launcher** — maybe in a distant future, for large meshes.
   ZHK runs one serial FreeFem++ per electrode now, so no launcher option exists.

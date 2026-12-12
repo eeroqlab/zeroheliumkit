@@ -26,7 +26,11 @@ def test_git_commit_of_editable_install():
 
 def test_unknown_tool_raises():
     with pytest.raises(ValueError, match="palace"):
-        tool_versions("palace")
+        tool_versions("comsol")
+
+
+def test_missing_palace_is_none(tmp_path):
+    assert tool_versions("palace", palace_path=tmp_path)["palace"] is None
 
 
 def test_missing_freefem_is_none(tmp_path):

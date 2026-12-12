@@ -32,25 +32,17 @@ import copy
 import pickle
 import shutil
 import yaml
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from pathlib import Path
 
 from ..design.importing import Reader_Pickle
 from .._workdir import check_overwrite
+from .._steps import plain
 from .builder import (GMSHmaker, ExtrudeSettings, SurfaceSettings, PECSettings, PMCSettings,
                       MeshSettings, BoxFieldMeshSettings, DistanceFieldMeshSettings,
                       AutomaticMeshSizeFieldSettings)
 
 FIELD_TYPES = {"Box": BoxFieldMeshSettings, "Distance": DistanceFieldMeshSettings}
-
-
-def plain(value):
-    """``value`` with every mapping turned into a dict and every sequence into a list."""
-    if isinstance(value, Mapping):
-        return {str(k): plain(v) for k, v in value.items()}
-    if isinstance(value, Sequence) and not isinstance(value, (str, bytes)):
-        return [plain(v) for v in value]
-    return value
 
 
 def load_design(design):

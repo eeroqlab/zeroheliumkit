@@ -1,8 +1,22 @@
+"""
+palacer.py
+
+Deprecated since 0.6.2, to be removed in 0.7: Palace configs are plain dicts (or YAML) laid out
+like Palace's JSON config, run with ``solve_palace``. These dataclasses cover only part of
+Palace's config; ``PalaceRunner.run`` now runs Palace in the current folder and waits for it.
+"""
+
 import os
 import json
+import warnings
 from dataclasses import dataclass, asdict, field
-import subprocess
-import platform
+from pathlib import Path
+
+from .runner import run_palace
+
+DEPRECATION = ("{} is deprecated and will be removed in ZeroHeliumKit 0.7: write the Palace "
+               "config as a dict or YAML file laid out like Palace's JSON config (start from "
+               "palace_template()) and run it with solve_palace()")
 
 
 @dataclass
@@ -161,6 +175,9 @@ class PalaceConfig:
     Boundaries: BoundaryConfig
     Solver: SolverConfig
 
+    def __post_init__(self):
+        warnings.warn(DEPRECATION.format("PalaceConfig"), FutureWarning, stacklevel=3)
+
 
 class PalaceRunner:
     """
@@ -168,6 +185,8 @@ class PalaceRunner:
     """
 
     def __init__(self, json_name: str, config: PalaceConfig, exec_path: str):
+        warnings.warn(DEPRECATION.format("PalaceRunner"), FutureWarning, stacklevel=2)
+        self.json_name = json_name
         self.config = config
         self.exec_path = exec_path
         self.json_path = self.config.Problem.Output + json_name + '.json'
@@ -181,38 +200,17 @@ class PalaceRunner:
             json.dump(asdict(self.config), f, indent=2)
     
     def run(self, multicore: int = None):
-        command_to_cd = f'cd {os.getcwd()}'
-        if multicore:
-            command_to_run = self.exec_path + ' -np ' + str(multicore) + ' ' + self.json_path
-        else:
-            command_to_run = self.exec_path + ' ' + self.json_path
-        command = command_to_cd + ' && ' + command_to_run
+        """
+        Runs Palace in the current folder (where the paths in the config are relative to) and
+        waits for it to finish, streaming its output here and to ``<Output><json_name>.log``.
+        Until 0.6.2 this opened a new Terminal window and returned at once.
 
-        try:
-            system = platform.system()
-            if system == "Darwin":  # macOS
-                # Use osascript to tell the Terminal application to open a new window and execute the command
-                subprocess.run([
-                    'osascript',
-                    '-e',
-                    f'tell application "Terminal" to do script "{command}"'
-                ])
-            elif system == "Linux":  # Linux
-                subprocess.run([
-                    'gnome-terminal',
-                    '--',
-                    'bash',
-                    '-c',
-                    f"{command}; exec bash"
-                ])
-            elif system == "Windows":  # Windows
-                print(" Windows system is not yet supported for automatic terminal launching.")
-                # need to test this part on Windows
-                # subprocess.run([
-                #     'cmd.exe',
-                #     '/c',
-                #     f'start cmd.exe /k "{command}"'
-                # ])
-        except KeyboardInterrupt:
-            message = 'Interrupted by user'
-            print(message)
+        Args:
+            multicore (int, optional): MPI processes. Defaults to 1.
+
+        Raises:
+            PalaceError: if Palace failed, with its log path and last lines.
+        """
+        log_file = Path(self.config.Problem.Output) / f"{self.json_name}.log"
+        run_palace(self.json_path, log_file=log_file, np=multicore or 1,
+                   executable=self.exec_path, workdir=os.getcwd())

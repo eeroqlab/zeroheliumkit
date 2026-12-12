@@ -104,6 +104,36 @@ Changes
     electrode), freefem_path, timeout, retry
 - FreeFemResultParser accepts the run folder as well as its metadata.yaml, and load_data("name")
   reads <run folder>/results/name.parquet
+- Palace rewrite (zeroheliumkit.palace; install with the new "palace" extra):
+    >>> from zeroheliumkit.palace import palace_groups, palace_template, solve_palace, load_table
+    >>> palace_groups("study/mesh")              # {'volumes': {'VACUUM': 1, ...}, 'surfaces': {...}}
+    >>> cfg = palace_template("eigenmode")       # commented starting config (also "driven")
+    >>> solve_palace("study/mesh", cfg, workdir="study/eigen")   # {'n_modes': 4, 'f_1': ..., 'Q_1': ...}
+    >>> load_table("study/fsweep", "port-S")     # any postpro CSV as a polars DataFrame
+  - configs are plain dicts/YAML laid out like Palace's JSON config; physical groups may be given by
+    name in Attributes (volumes under Domains, surfaces under Boundaries)
+  - check_palace (run by solve_palace before anything is written): names and numbers checked
+    against the mesh, the config checked against the JSON Schema of the installed Palace
+    (jsonschema), Solver block checked against Problem.Type; every problem listed with its place
+    in the config. Palace itself only warns about unknown attribute numbers and runs anyway
+  - solve_palace writes palace.json, logs/palace.log, postpro/ and metadata.yaml into the run
+    folder (mesh referenced relative to it; config as given, groups, execution settings and
+    versions recorded); overwrite protection as for FreeFEM
+  - run_palace: blocking run through Palace's "palace" launcher script (np, nt, launcher,
+    launcher_args, executable, timeout), output streamed to the screen and the log; PalaceError
+    with Palace's own error message on failure or timeout. np defaults to available cores minus 2
+  - read_palace: Eigenmode f_<m>, Q_<m>, Q_ext/kappa_ext_<port>_<m>, p_elec/p_mag_<label>_<m>;
+    Driven n_freq, f_min, f_max (S-parameters via load_table)
+  - write_palace_schema: copy of Palace's schema (names allowed) for YAML autocompletion in editors
+  - detect_palace: PALACE_PATH, PATH, then Spack installs under ~/spack
+  - tool_versions("palace") records the Palace version
+  - deprecated (FutureWarning, removed in 0.7): the Palace config dataclasses and PalaceRunner.
+    PalaceRunner.run now runs Palace in the current folder and waits for it (it opened a new
+    Terminal window and returned at once)
+  - palace notebook rewritten for dict configs, names and run folders (its driven example had the
+    vacuum and dielectric permittivities on swapped attribute numbers)
+- available_cores and the mesh-config lookup moved to zeroheliumkit._steps (shared by all steps;
+  still importable from their old places)
 - docs: gmshfem notebook uses workdir (dump/mesh, dump/heliumsurface, dump/ff)
 
 0.6.1

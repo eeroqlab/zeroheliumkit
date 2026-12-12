@@ -8,7 +8,6 @@ generates, runs and gathers a whole run folder.
 import os
 import sys
 import asyncio
-import psutil
 import shutil
 import subprocess
 import ipywidgets as widgets
@@ -21,6 +20,7 @@ from IPython.display import display
 import yaml
 
 from .edp import EDPpreparer
+from .._steps import available_cores  # noqa: F401  (re-exported; was defined here)
 from .._workdir import check_overwrite
 from ..provenance import tool_versions
 from .results import ResultGatherer
@@ -83,22 +83,6 @@ def detect_freefem() -> Optional[str]:
 # ============================================================
 # FreeFEM Runner
 # ============================================================
-
-def available_cores() -> int:
-    """
-    Number of CPU cores this process may use.
-
-    Uses the SLURM allocation (``SLURM_CPUS_PER_TASK``) when running under SLURM, then the
-    process CPU affinity where the OS provides it (Linux), and otherwise the machine's
-    physical core count.
-    """
-    slurm = os.environ.get("SLURM_CPUS_PER_TASK")
-    if slurm:
-        return int(slurm)
-    if hasattr(os, "sched_getaffinity"):
-        return len(os.sched_getaffinity(0))
-    return psutil.cpu_count(logical=False) or os.cpu_count() or 1
-
 
 def _log_tail(log_path: Path, n: int = 20) -> str:
     """Last ``n`` lines of a log file, or an empty string if it does not exist."""

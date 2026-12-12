@@ -13,21 +13,26 @@ import tempfile
 from importlib.metadata import version, PackageNotFoundError
 from pathlib import Path
 
-TOOLS = ("gmsh", "freefem")
+TOOLS = ("gmsh", "freefem", "palace")
 
 
-def tool_versions(*tools: str, freefem_path: str | Path = None) -> dict:
+def tool_versions(*tools: str, freefem_path: str | Path = None,
+                  palace_path: str | Path = None) -> dict:
     """
     Versions of Python, ZeroHeliumKit and the external tools.
 
     Args:
-        *tools (str): Tools to include, from ``"gmsh"`` and ``"freefem"``. Defaults to all.
+        *tools (str): Tools to include, from ``"gmsh"``, ``"freefem"`` and ``"palace"``. Defaults
+            to all.
         freefem_path (str | Path, optional): FreeFem++ executable or the folder containing it, as
             given to FreeFEM.run. Defaults to the auto-detected installation.
+        palace_path (str | Path, optional): The ``palace`` script or its folder. Defaults to the
+            auto-detected installation.
 
     Returns:
         dict: e.g. ``{"python": "3.12.4", "zeroheliumkit": "0.6.2", "zeroheliumkit_git":
-        "1e72f5b...-dirty", "gmsh": "5.0.0-git-29726e723", "freefem": "FreeFem++ v4.15 (...)"}``.
+        "1e72f5b...-dirty", "gmsh": "5.0.0-git-29726e723", "freefem": "FreeFem++ v4.15 (...)",
+        "palace": "v0.14.0"}``.
         ``zeroheliumkit_git`` is the commit of an editable install (``-dirty`` with uncommitted
         changes), else None. A tool that is not installed is None.
     """
@@ -45,6 +50,8 @@ def tool_versions(*tools: str, freefem_path: str | Path = None) -> dict:
         versions["gmsh"] = _gmsh_version()
     if "freefem" in tools:
         versions["freefem"] = _freefem_version(freefem_path)
+    if "palace" in tools:
+        versions["palace"] = _palace_version(palace_path)
     return versions
 
 
@@ -118,4 +125,23 @@ def _freefem_version(freefem_path: str | Path = None) -> str | None:
     for line in (proc.stdout + proc.stderr).splitlines():
         if "FreeFem++ v" in line:
             return line.strip().removeprefix("--").strip()
+    return None
+
+
+def _palace_version(palace_path: str | Path = None) -> str | None:
+    """Asks the Palace program (``palace-<arch>.bin``, next to the ``palace`` script) directly."""
+    try:
+        from .palace.runner import palace_binary
+        binary = palace_binary(palace_path)
+    except (ImportError, FileNotFoundError):
+        return None
+    if binary is None:
+        return None
+    try:
+        proc = subprocess.run([str(binary), "--version"], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    for line in (proc.stdout + proc.stderr).splitlines():
+        if "version" in line.lower():
+            return line.split(":", 1)[-1].strip()
     return None
