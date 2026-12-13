@@ -168,3 +168,38 @@ def test_electrode_names_with_underscores_and_signs_run(tmp_path, box_mesh_dir, 
     parser = FreeFemResultParser(tmp_path / "run", show=False)
     parser.load_data(tmp_path / "run" / "results", "phi")
     assert set(parser.get_coupling_constants(0.5).data) == {"bottom_plate", "top+"}
+
+
+# ---------------------------------------------------------------- dielectric constants
+
+def configure(box_mesh_dir, workdir, constants):
+    from zeroheliumkit.freefem.config import FFconfigurator
+    config = yaml.safe_load(box_mesh_dir.read_text())
+    config["physicalVolumes"] = {"DIELECTRIC": 1, "METAL": 2, "VACUUM": 3}
+    box_mesh_dir.write_text(yaml.safe_dump(config))
+    return FFconfigurator(config_file=str(box_mesh_dir), dielectric_constants=constants,
+                          ff_polynomial=1, extract_opt=[extract("phi")], workdir=workdir)
+
+
+def test_missing_dielectric_constant_is_named_before_writing(tmp_path, box_mesh_dir):
+    with pytest.raises(ValueError, match=r"no value for METAL \(the mesh's physical volumes: "
+                                         r"DIELECTRIC, METAL, VACUUM"):
+        configure(box_mesh_dir, tmp_path / "run", {"DIELECTRIC": 11.7, "VACUUM": 1.0})
+    assert not (tmp_path / "run").exists()
+
+
+def test_misspelled_volume_is_pointed_out(tmp_path, box_mesh_dir):
+    with pytest.raises(ValueError, match="no value for VACUUM.*not volumes of the mesh: Vacuum"):
+        configure(box_mesh_dir, tmp_path / "run", {"DIELECTRIC": 11.7, "METAL": 1, "Vacuum": 1.0})
+
+
+def test_dielectric_constants_must_be_numbers(tmp_path, box_mesh_dir):
+    with pytest.raises(ValueError, match="must be numbers"):
+        configure(box_mesh_dir, tmp_path / "run", {"DIELECTRIC": "11.7", "METAL": 1, "VACUUM": 1})
+
+
+def test_extra_dielectric_constants_only_warn(tmp_path, box_mesh_dir):
+    with pytest.warns(UserWarning, match="HELIUM, which the mesh does not have"):
+        ffc = configure(box_mesh_dir, tmp_path / "run",
+                        {"DIELECTRIC": 11.7, "METAL": 1, "VACUUM": 1.0, "HELIUM": 1.057})
+    assert ffc.output_file.is_file()

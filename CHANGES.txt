@@ -186,6 +186,10 @@ Changes
   them by name), but solve_freefem raises ValueError before running when two electrode pairs give
   the same C_<row>_<column> key (a_b/c and a/b_c both give C_a_b_c), and read_freefem refuses such a
   run instead of one capacitance replacing the other (freefem.step.capacitance_keys)
+- FreeFEM dielectric_constants are checked against the mesh's physical volumes before anything is
+  written: a missing volume (e.g. METAL) or a non-number is a ValueError listing the mesh's volumes
+  and any names it does not have; extra names only warn. Before, a bare KeyError came from deep in
+  the script generator after freefem.yaml was written, so a rerun also needed overwrite=True
 - tested: two design -> mesh -> FreeFEM chains in parallel processes in different folders write
   nothing outside them and give the expected results; the same config again gives the same .msh
   file and capacitances

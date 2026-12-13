@@ -474,7 +474,8 @@ dot = solve_freefem("tutorial/mesh", DOT_SOLVER, "tutorial/freefem", cores=2)
 print(dot)
 ```
 
-- `dielectric_constants` needs every physical volume name of the mesh.
+- `dielectric_constants` needs every physical volume name of the mesh, metal included; a missing
+  one is a `ValueError` before anything is written, and a name the mesh does not have a warning.
 - `extract_opt` saves fields on regular grids. `name` becomes a FreeFEM variable and file name:
   use letters and digits only, starting with a letter, and not a name the scripts already use
   (`u`, `x`, `eps`, ...); `ExtractConfig` raises a `ValueError` otherwise, before anything runs.
@@ -1266,7 +1267,7 @@ paths, so results no longer depend on the notebook's working directory.
 | Message | Cause and fix |
 |---|---|
 | `ValueError: electrode pairs (...) and (...) both give the result key 'C_...'` | two electrode pairs would share a `C_<row>_<column>` key; rename an electrode, e.g. without `_` |
-| `KeyError: 'METAL'` (or another volume name) | `dielectric_constants` needs every physical volume name, metal included |
+| `ValueError: dielectric_constants has no value for METAL ...` | every physical volume needs a constant, metal included; the message lists the mesh's volumes, and names that are not volumes (often a misspelling) |
 | `ValueError: extract name 'phi_xy': use letters and digits only ...` | extract names become FreeFEM variables: letters and digits, starting with a letter, and not a name FreeFEM or the scripts already use; the message suggests one |
 | `FreeFemError` with another message | the log it names (`logs/ff_<electrode>.log`) has FreeFEM's output; run that `.edp` by hand from the run folder to debug |
 | capacitances differ from expectations by a sign | see the sign convention in [4.4](#44-units-and-conventions) |

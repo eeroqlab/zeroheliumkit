@@ -72,6 +72,34 @@ def check_extract_names(extract_opt) -> None:
         raise ValueError(f"extract names must be distinct; repeated: {', '.join(repeated)}")
 
 
+def check_dielectric_constants(constants, volumes) -> None:
+    """
+    Checks ``dielectric_constants`` against the mesh's physical volumes: every volume needs a
+    number (the FreeFEM scripts sum ``eps * (region == id)`` over all of them, metal included).
+
+    Raises ValueError for a missing volume or a non-numeric value; warns about names the mesh does
+    not have (fine when one solver config serves several meshes, else usually a misspelling).
+    """
+    volumes = list(volumes or {})
+    if not isinstance(constants, dict):
+        raise ValueError(f"dielectric_constants must map volume names to numbers, got {constants!r}")
+    unknown = [name for name in constants if name not in volumes]
+    missing = [name for name in volumes if name not in constants]
+    if missing:
+        hint = f"; these names are not volumes of the mesh: {', '.join(map(str, unknown))}" if unknown else ""
+        raise ValueError(f"dielectric_constants has no value for {', '.join(missing)} (the mesh's "
+                         f"physical volumes: {', '.join(volumes)}; every volume needs one, metal "
+                         f"included){hint}")
+    bad = {k: v for k, v in constants.items()
+           if isinstance(v, bool) or not isinstance(v, (int, float))}
+    if bad:
+        raise ValueError(f"dielectric_constants must be numbers: {bad}")
+    if unknown:
+        warnings.warn(f"dielectric_constants names {', '.join(map(str, unknown))}, which the mesh "
+                      f"does not have (its physical volumes: {', '.join(volumes)}); ignored",
+                      stacklevel=4)
+
+
 @dataclass
 class MeshAdaptationConfig():
     """
@@ -164,7 +192,9 @@ class FFconfigurator():
 
     Args:
         config_file (str): Path to the mesh config yaml file written by GMSHmaker.
-        dielectric_constants (dict): Dictionary containing the dielectric constants for different physical volumes.
+        dielectric_constants (dict): Relative permittivity of each physical volume of the mesh, by
+            name; every volume needs one, metal included (e.g. ``{"DIELECTRIC": 11.7,
+            "VACUUM": 1.0, "METAL": 1.0}``). Checked against the mesh before anything is written.
         ff_polynomial (int): Polynomial order for the FreeFEM script.
         extract_opt (list[ExtractConfig] | dict): List of ExtractConfig objects or a dictionary containing extraction options.
         msh_refinements (int): The number of iterations over which to refine the GMSH meshfile using TetGen.
@@ -190,6 +220,9 @@ class FFconfigurator():
         check_extract_names(self.extract_opt)  # before anything is written
         with open(self.config_file, 'r') as file:
             gmsh_config = yaml.safe_load(file)
+
+        if 'physicalVolumes' in gmsh_config:  # before anything is written
+            check_dielectric_constants(self.dielectric_constants, gmsh_config['physicalVolumes'])
 
         mesh_dir = Path(self.config_file).parent
         if 'versions' in gmsh_config:  # the record of the mesh step, kept under its own name
