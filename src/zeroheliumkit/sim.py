@@ -27,9 +27,10 @@ from pathlib import Path
 
 from ._steps import plain
 from .provenance import tool_versions
+from . import layout_backend  # the layout backend: zeroheliumkit.sim:layout_backend
 
 __all__ = ["design", "design_fingerprint", "gmsh_mesh", "freefem_solve", "freefem_results",
-           "palace_solve", "palace_results", "tool_versions"]
+           "palace_solve", "palace_results", "tool_versions", "layout_backend"]
 
 
 def _upstream(inputs: Mapping, *names: str) -> Path:

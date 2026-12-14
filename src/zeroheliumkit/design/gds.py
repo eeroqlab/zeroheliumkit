@@ -13,6 +13,12 @@ and overwrites silently):
   design's ``gds_spec`` values are neither read nor changed;
 - a layer with polygons that is missing from ``layer_map`` is an error naming it;
 - an existing file is an error unless ``overwrite=True``.
+
+A die (a ``Layout`` from ``compose``) is written as a top cell referencing one subcell per
+placement, named ``<top_cell>_<cell name>`` so that cell names stay unique when the fab merges
+several dies' files; the subcells are referenced without transform (``place`` already moved
+their polygons). ``flatten=True`` writes everything into the top cell instead. Construction
+layers (named ``_...``) are never written.
 """
 
 import copy
@@ -25,6 +31,7 @@ import gdstk
 
 from .anchors import Layer
 from .core import Entity
+from .layout import Layout, is_construction
 
 # The time stored in every file, so that the bytes depend on the design only.
 GDS_TIMESTAMP = datetime.datetime(2000, 1, 1)
@@ -48,27 +55,50 @@ def normalize_layer_map(layer_map: Mapping) -> dict[str, tuple[int, int]]:
 
 
 def design_layers(design) -> dict[str, Layer]:
-    """The layers of a Structure/Entity or of a dict of layers (a pickle), in their order."""
+    """
+    The mask layers of a Structure/Entity or of a dict of layers (a pickle), in their order;
+    construction layers (``_...``) are left out.
+    """
     if isinstance(design, Entity):
-        return {name: getattr(design, name) for name in design.layers}
-    if isinstance(design, Mapping):
-        return {name: item for name, item in design.items() if isinstance(item, Layer)}
-    raise TypeError(f"expected a Structure, Entity or dict of layers, got {type(design).__name__}")
+        layers = {name: getattr(design, name) for name in design.layers}
+    elif isinstance(design, Mapping):
+        layers = {name: item for name, item in design.items() if isinstance(item, Layer)}
+    else:
+        raise TypeError(f"expected a Structure, Entity or dict of layers, got "
+                        f"{type(design).__name__}")
+    return {name: layer for name, layer in layers.items() if not is_construction(name)}
+
+
+def gds_polygons(layer: Layer, gds_layer: int, datatype: int) -> list:
+    """gdstk polygons of a layer: holes cut into the outlines, on a copy of the layer."""
+    layer = copy.deepcopy(layer)  # remove_holes and multipolygonize change a layer
+    layer.remove_holes()
+    layer.multipolygonize()
+    polygons = []
+    for polygon in layer.polygons.geoms:
+        points = list(polygon.exterior.coords)
+        if len(points) > 1 and points[0] == points[-1]:
+            points = points[:-1]
+        if len(points) >= 3:
+            polygons.append(gdstk.Polygon(points, layer=gds_layer, datatype=datatype))
+    return polygons
 
 
 def write_gds(design, path: str | Path, layer_map: Mapping, top_cell: str = "toplevel", *,
-              overwrite: bool = False) -> None:
+              overwrite: bool = False, flatten: bool = False) -> None:
     """
     Writes ``design`` to the GDS file ``path`` (used as given; no suffix is added).
 
     Args:
-        design: A Structure/Entity, or a dict of layers (as read from a pickle). Not modified.
+        design: A Structure/Entity, a dict of layers (as read from a pickle) or a Layout (a
+            die). Not modified.
         path (str | Path): The file to write.
         layer_map (Mapping): ``{layer name: (layer, datatype)}``. Every layer with polygons
             must be in it; names the design does not have are ignored (one map can serve many
             designs). Layers without polygons are left out of the file.
-        top_cell (str): Name of the file's only cell. Defaults to "toplevel".
+        top_cell (str): Name of the top cell. Defaults to "toplevel".
         overwrite (bool): Replace an existing file. Defaults to False.
+        flatten (bool): Write a die's cells into the top cell instead of one subcell each.
 
     Raises:
         ValueError: if a layer with polygons is not in ``layer_map`` (naming it), or the map
@@ -77,8 +107,15 @@ def write_gds(design, path: str | Path, layer_map: Mapping, top_cell: str = "top
     """
     path = Path(path)
     mapping = normalize_layer_map(layer_map)
-    layers = design_layers(design)
-    used = [name for name, layer in layers.items() if not layer.polygons.is_empty]
+    if isinstance(design, Layout):
+        cells = {name: design_layers(cell) for name, cell in sorted(design.cells.items())}
+    else:
+        cells = {"": design_layers(design)}
+    used = {}
+    for layers in cells.values():
+        for name, layer in layers.items():
+            if not layer.polygons.is_empty:
+                used.setdefault(name, None)
     missing = [name for name in used if name not in mapping]
     if missing:
         raise ValueError(f"layer_map has no GDS layer for {', '.join(missing)} (the design's "
@@ -86,21 +123,26 @@ def write_gds(design, path: str | Path, layer_map: Mapping, top_cell: str = "top
     if path.exists() and not overwrite:
         raise FileExistsError(f"{path} exists; pass overwrite=True to replace it")
 
-    cell = gdstk.Cell(top_cell)
-    for name in used:
-        layer = copy.deepcopy(layers[name])  # remove_holes and multipolygonize change a layer
-        layer.remove_holes()
-        layer.multipolygonize()
-        gds_layer, datatype = mapping[name]
-        for polygon in layer.polygons.geoms:
-            points = list(polygon.exterior.coords)
-            if len(points) > 1 and points[0] == points[-1]:
-                points = points[:-1]
-            if len(points) >= 3:
-                cell.add(gdstk.Polygon(points, layer=gds_layer, datatype=datatype))
+    def polygons_of(layers):
+        return [polygon for name, layer in layers.items()
+                if not layer.polygons.is_empty
+                for polygon in gds_polygons(layer, *mapping[name])]
 
     library = gdstk.Library()
-    library.add(cell)
+    top = gdstk.Cell(top_cell)
+    if flatten or list(cells) == [""]:  # one cell
+        for layers in cells.values():
+            top.add(*polygons_of(layers))
+    else:  # a die: one subcell per cell, in name order, referenced without transform
+        names = [f"{top_cell}_{name}" for name in cells]
+        if len(set(names) | {top_cell}) != len(names) + 1:
+            raise ValueError(f"cell names {names} clash with the top cell {top_cell!r}")
+        for gds_name, layers in zip(names, cells.values()):
+            sub = gdstk.Cell(gds_name)
+            sub.add(*polygons_of(layers))
+            library.add(sub)
+            top.add(gdstk.Reference(sub))
+    library.add(top)
     temporary = path.with_name(f".{path.name}.tmp")
     try:
         library.write_gds(str(temporary), timestamp=GDS_TIMESTAMP)

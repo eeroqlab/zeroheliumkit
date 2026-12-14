@@ -697,6 +697,99 @@ pickle; plus `fingerprint_files` (relative to that folder). It reads files only 
 or imports the design, so a pipeline tool can add it to its cache key and rebuild when the code
 changes.
 
+
+### 3.7 Layouts, dies and tapeouts
+
+A tapeout is a set of dies, each a frame (outline, dicing lanes, markers, a label) with designs
+placed on it. ZHK builds and checks the geometry and writes one GDS file per die; the bookkeeping
+(IDs, process layer maps, manifests) belongs to the tool that manages the tapeout, which uses ZHK
+through `zeroheliumkit.sim.layout_backend`.
+
+**The builder convention.** A design is a function `build(**params) -> Structure` that is
+*pure* (no files written, no globals, the same params give the same structure) and declares named
+anchors: at least `center`, plus its ports and pads. Layers have logical names (`top`, `via`);
+GDS numbers are given only when writing. Keep the design in a folder of its own, helpers next
+to it:
+
+```python file=designs/CQ-D007/helpers.py
+GAP = 20.0
+```
+
+```python file=designs/CQ-D007/design.py
+from zeroheliumkit import Anchor, Circle, Layer, Rectangle, Structure, text_label
+from helpers import GAP
+
+
+def build(gap: float = GAP, pad: float = 200.0) -> Structure:
+    """Two pads with a gap between them and a small island above (µm)."""
+    s = Structure()
+    s.add(Layer("top", Rectangle(pad, pad, (-(pad + gap) / 2, 0))))
+    s.top.add(Rectangle(pad, pad, ((pad + gap) / 2, 0)))
+    s.top.add(Circle(20, (0, pad)))
+    s.append(text_label("CQ-D007", "top", 20, (0, -pad), "top"))   # the design's ID on chip
+    s.anchors.add([Anchor((0, 0), 0, "center"), Anchor((pad + gap / 2, 0), 0, "port1")])
+    return s
+```
+
+**A die.** Build the frame and the designs, place each one with a namespace, compose, check and
+write:
+
+```python
+from shapely.geometry import Polygon
+from zeroheliumkit.sim import layout_backend as B
+
+frame = B.build("zeroheliumkit.design.frames:frame",
+                {"size": [5000, 5000], "lane": 100, "label": "CQ-T003-A"})
+qubit = "designs/CQ-D007/design.py:build"
+placed = [
+    B.place(B.build(qubit, {"gap": 30}), "center", (1200, 800), namespace="CQ-D007_wide_gap_q1"),
+    B.place(B.build(qubit, {"gap": 30}), "center", (1200, 2400), rot=90, mirror=True,
+            namespace="CQ-D007_wide_gap_q2"),
+]
+die = B.compose(frame, placed, top_cell="CQ-T003_A")
+print(B.anchors(die)["CQ-D007_wide_gap_q2/port1"])         # (1200.0, 2615.0)
+
+rings = B.usable_area(frame)                              # inside the lanes, minus keep-outs
+usable = Polygon(rings[0], rings[1:])
+print(all(Polygon(B.footprint(p, margin=20)[0]).within(usable) for p in placed))
+
+LAYERS = {"top": (1, 0), "frame": (10, 0), "label": (63, 0)}
+print(B.check(die, LAYERS, {"min_feature": {"top": 0.5}, "min_spacing": {"top": 0.5}}))   # []
+B.write_gds(die, "CQ-T003_A.gds", LAYERS, top_cell="CQ-T003_A")
+B.preview(die, "CQ-T003_A.png", labels={"q1": (1200, 800), "q2": (1200, 2400)})
+```
+
+- `place` mirrors about the x-axis through the anchor (if asked), rotates counter-clockwise about
+  it, then moves the anchor onto `at`. Polygons, anchors (with their directions) and skeletons move
+  together; the input is not changed.
+- `compose` keeps the frame's anchors as they are (`center`, `ll`, ...) and prefixes every
+  placement's with its namespace (`CQ-D007_wide_gap_q2/port1`). Two placements with the same
+  namespace are an error.
+- `write_gds` writes a top cell with one subcell per placement, `<top_cell>_<namespace>` (and
+  `<top_cell>_frame`), so KLayout shows each placement and cell names stay unique when the fab
+  merges several dies. The subcells hold the already placed polygons and are referenced without
+  a transform. `flatten=True` writes one cell. The same die gives the same bytes; placement order
+  does not matter.
+- Layers whose names start with `_` are construction layers (the frame's `_usable` area): shown
+  dashed in previews, never written or checked.
+- `footprint(layout, margin, mode)` gives the occupied area (`bbox`, `hull` or `exact`) for
+  overlap and boundary checks; `diff(gds_a, gds_b, png)` gives the XOR area per GDS layer, zero
+  when two files have the same geometry whatever their bytes.
+
+**Frames.** `zeroheliumkit.design.frames.frame(size, lane, markers="corners", label=None,
+layers=None, marker_size=100, keepout=None)` draws the outline and dicing lanes (inside the die
+edge), a cross in each corner (or the markers listed as `{at, size, shape}`), and the label
+centred along the bottom edge. Its anchors are `center` and the corners `ll`, `lr`, `ul`, `ur`;
+the die's lower-left corner is (0, 0). A project's own frame builders follow the same convention
+and declare their usable area as a `_usable` layer.
+
+**What `check` can and cannot find.** Per layer, all cells merged: layers missing from the
+layer map; parts narrower than `min_feature` (shrink by half the limit and grow back); gaps
+narrower than `min_spacing`, between polygons (exact distance) and within one (notches, slots,
+small holes). It does not check rules between layers, approximates curves by their segments,
+and reports narrow wedges where strokes meet at sharp angles, as in small text: keep labels at
+least about 20 times the smallest rule tall.
+
 ---
 
 ## 4. Concepts
@@ -1220,7 +1313,24 @@ polygons. `AutomaticMeshSizeFieldSettings` (adaptive meshing) is experimental an
 ### 6.6 Steps for pipelines (`zeroheliumkit.sim`)
 
 `design`, `gmsh_mesh`, `freefem_solve`, `freefem_results`, `palace_solve`, `palace_results`; see
-[4.7](#47-zeroheliumkitsim-and-pipeline-tools). Also `design_fingerprint` and `tool_versions`.
+[4.7](#47-zeroheliumkitsim-and-pipeline-tools). Also `design_fingerprint`, `tool_versions` and
+`layout_backend`:
+
+| Name | Does |
+|---|---|
+| `build(builder, params) -> layout` | calls a builder (`"module:function"` or `"file.py:function"`); errors name it |
+| `write_gds(layout, path, layer_map, top_cell, *, flatten=False)` | byte-identical GDS; one subcell per placement; unmapped layer: `ValueError`; existing file: `FileExistsError` |
+| `preview(layout, path, labels=None)` | a PNG, labels `{text: (x, y)}` |
+| `anchors(layout) -> {name: (x, y)}` | placements prefixed `"<namespace>/"` |
+| `footprint(layout, margin=0, mode="bbox", layers=None) -> [polygon]` | `bbox`, `hull` or `exact` |
+| `place(layout, anchor, at, rot=0, mirror=False, namespace="")` | mirror, rotate about the anchor, move it onto `at` |
+| `compose(frame, placed, top_cell)` | one die; duplicate namespaces raise |
+| `check(layout, layer_map, rules) -> [violation]` | `{rule, layer, value, limit, location}`; see [3.7](#37-layouts-dies-and-tapeouts) |
+| `diff(gds_a, gds_b, path_png=None) -> {"layer/datatype": µm²}` | XOR area per GDS layer |
+| `usable_area(frame) -> [ring]` | the first ring the outside, further rings holes |
+
+The same functions are in `zeroheliumkit.design.layout`, `.frames` and `.checks`; also
+`text_label(text, layer, height, at, anchor="center")` and `frame(...)`.
 
 ### 6.7 Other
 

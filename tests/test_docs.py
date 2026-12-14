@@ -47,6 +47,7 @@ def test_docs_code_runs(tmp_path, monkeypatch):
     for line, info, code in blocks():
         files = [i.removeprefix("file=") for i in info if i.startswith("file=")]
         if files:
+            (tmp_path / files[0]).parent.mkdir(parents=True, exist_ok=True)
             (tmp_path / files[0]).write_text(code)
             sys.modules.pop(Path(files[0]).stem, None)
             continue

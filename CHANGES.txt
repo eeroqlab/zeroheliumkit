@@ -212,6 +212,24 @@ Changes
   shapely and GEOS versions
 - mesh config: the section with dim/fields is now 'gmsh' (was 'mesh', i.e. mesh.mesh.dim in a
   study config); 'mesh' still works with a FutureWarning
+- layouts and dies (round 2 Part B): zeroheliumkit.design.layout (Layout: named cells, a design
+  as built or a die; place: mirror about the x-axis through an anchor, rotate about it, move it
+  onto a point, cells and anchors namespaced; compose: frame + placements, duplicate namespaces
+  raise; footprint: bbox, hull or exact, with a margin)
+- write_gds writes a die as a top cell with one subcell per placement, <top_cell>_<namespace>,
+  referenced without transform (flatten=True: one cell); same bytes whatever the placement order;
+  layers named _... are construction layers, never written
+- zeroheliumkit.design.frames: frame(size, lane, markers, label, layers, ...) with anchors center
+  and corners and its usable area as a _usable layer; usable_area(frame) as rings;
+  text_label(text, layer, height, at, anchor) sized by capital height
+- zeroheliumkit.design.checks: check(layout, layer_map, rules) (unmapped layers, min_feature by
+  opening, min_spacing between polygons and within one by closing; mitre joins without limit so
+  sharp tips are not reported), diff(gds_a, gds_b, png) (XOR area per GDS layer), preview(layout,
+  png, labels)
+- zeroheliumkit.sim.layout_backend: build, write_gds, preview, anchors, footprint, place, compose,
+  check, diff, usable_area, for tools that manage designs and tapeouts (simflow); does not import
+  them
+- docs/docs.md 3.7: the builder convention, an example design, a die, frames, what check finds
 - tested: two design -> mesh -> FreeFEM chains in parallel processes in different folders write
   nothing outside them and give the expected results; the same config again gives the same .msh
   file and capacitances
