@@ -59,6 +59,7 @@ def test_gmshmaker_writes_only_into_workdir(tmp_path, elsewhere, no_warnings):
                for p in written), written
     config = yaml.safe_load((tmp_path / "mesh" / "dev.yaml").read_text())
     assert config["meshfile"] == "geo/dev.msh"  # relative to the YAML's folder
+    assert "savedir" not in config  # it would record the folder as given (a pipeline's temp folder)
     assert config["versions"]["gmsh"].startswith("5.") or config["versions"]["gmsh"].startswith("4.")
     assert "Info" in (tmp_path / "mesh" / "logs" / "gmsh_dev.log").read_text()
 
@@ -86,6 +87,7 @@ def test_gmshmaker_without_workdir_falls_back_to_cwd(elsewhere):
     with pytest.warns(FutureWarning, match="current working directory"):
         build_geometry()
     assert (elsewhere / "dump" / "device.yaml").exists()
+    assert yaml.safe_load((elsewhere / "dump" / "device.yaml").read_text())["savedir"] == "dump"
 
 
 def test_gmshmaker_rejects_save_and_workdir(tmp_path):
@@ -157,6 +159,17 @@ def test_in_place_config_flow_still_works_and_reruns(box_mesh_dir):
 
     for _ in range(2):  # reruns overwrite, as before
         FreeFEM(str(box_mesh_dir))
+    assert (box_mesh_dir.parent / "edp" / "ff_top.edp").exists()
+
+
+def test_in_place_flow_on_a_mesh_yaml_without_savedir(box_mesh_dir):
+    """Meshes made with workdir= have no 'savedir'; the deprecated in-place flow still works."""
+    config = yaml.safe_load(box_mesh_dir.read_text())
+    del config["savedir"]
+    box_mesh_dir.write_text(yaml.safe_dump(config))
+    with pytest.warns(FutureWarning, match="in place"):
+        FFconfigurator(config_file=str(box_mesh_dir), **BOX_SETTINGS)
+    FreeFEM(str(box_mesh_dir))
     assert (box_mesh_dir.parent / "edp" / "ff_top.edp").exists()
 
 

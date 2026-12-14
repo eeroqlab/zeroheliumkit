@@ -125,7 +125,7 @@ MESH = {
         "gate": {"layer": "top", "at": "gate", "volume": "metal"},
         "res":  {"layer": "top", "at": "res",  "volume": "metal"},
     },
-    "mesh": {"dim": 3, "fields": {"Box": [
+    "gmsh": {"dim": 3, "fields": {"Box": [
         {"Thickness": 5, "VIn": 0.5, "VOut": 5, "box": [-10, 10, -8, 8, -3, 3]}]}},
 }
 
@@ -342,6 +342,22 @@ print(from_gds.layers, from_dxf.layers, list(from_pickle))
 from a registry as above). The pickle keeps anchors and the skeleton, so it is the format to pass
 designs to the mesh step. `Reader_SVG(file)` turns SVG paths into polygons.
 
+For a file that must be reproducible (a tapeout, a file under a checksum), use `write_gds`. It
+takes the GDS layer numbers for this write only and never falls back to a default:
+
+```python
+from zeroheliumkit import write_gds
+
+write_gds(spiral, "spiral_fab.gds", {"metal": (2, 0), "gap": (1, 0)}, top_cell="SPIRAL")
+```
+
+- The same design gives a byte-identical file: a fixed timestamp, layers in the design's order,
+  polygons in their stored order. This holds for the same versions of ZHK, shapely/GEOS and gdstk.
+- A layer with polygons that is missing from the map is a `ValueError` naming it. Extra names in
+  the map are fine, so one fab layer map can serve many designs.
+- The design is not changed (its `gds_spec`s are not used), and an existing file is a
+  `FileExistsError` unless `overwrite=True`.
+
 ### 3.2 Meshing
 
 The mesh step extrudes layers into volumes, glues them into one conforming geometry, names the
@@ -409,7 +425,7 @@ DOT_MESH = {
         "dot": {"layer": "top", "at": "dot", "volume": "metal"},
         "res": {"layer": "top", "at": "res", "volume": "metal"},
     },
-    "mesh": {"dim": 3, "fields": {"Box": [
+    "gmsh": {"dim": 3, "fields": {"Box": [
         {"Thickness": 5, "VIn": 0.5, "VOut": 5, "box": [-8, 16, -8, 8, -3, 3]}]}},
 }
 print(build_mesh(d, DOT_MESH, "tutorial/mesh2", name="dot"))
@@ -429,7 +445,7 @@ pecs:                          # optional; electrodes
   lead: {layer: top, at: lead, volume: metal, linked_to: gate}   # same group as 'gate'
 pmcs:                          # optional
   p0: {volume: vacuum, magnet_axis: [0, 0, 1]}
-mesh:                          # optional; without it only the geometry is built
+gmsh:                          # optional; without it only the geometry is built
   dim: 3
   fields:
     Box: [{Thickness: 4, VIn: 0.8, VOut: 8, box: [-10, 10, -10, 10, -5, 5]}]
@@ -625,7 +641,7 @@ TRAP_MESH = {
     },
     "pecs": {"trap": {"layer": "top", "at": "trap", "volume": "metal"},
              "gnd":  {"layer": "top", "at": "gnd",  "volume": "metal"}},
-    "mesh": {"dim": 3, "fields": {"Box": [
+    "gmsh": {"dim": 3, "fields": {"Box": [
         {"Thickness": 5, "VIn": 0.5, "VOut": 4, "box": [-6, 6, -6, 6, -2, 2]}]}},
 }
 ```
@@ -656,6 +672,31 @@ print(rows)
 The `study` notebook does this for five radii with plots. For many points, or on a cluster, a
 pipeline tool can run the same steps ([4.7](#47-zeroheliumkitsim-and-pipeline-tools)).
 
+**A builder given by its file.** `builder` may also name a Python file:
+`"designs/trap/devices.py:make_trap"` (relative to the current directory, or absolute). The file
+is loaded under a name of its own, so two designs that both keep their builder in a `design.py`
+do not mix up, and it may import helper modules next to it (`from helpers import ...`) at its top.
+Each design gets its own helpers even when they have the same names.
+
+```python
+from zeroheliumkit.design.step import design_fingerprint
+
+FILE_TRAP = {"builder": "devices.py:make_trap", "params": {"radius": 2.0},
+             "layer_map": {"wafer": [1, 0], "top": [2, 0]}}
+print(build_design(FILE_TRAP, "study/file/design"))      # also writes design.gds with this map
+print(design_fingerprint(FILE_TRAP))                     # sha256 of devices.py (and its neighbours)
+```
+
+The design step also writes `design.gds`. With `layer_map` the layers get those numbers (a layer
+missing from it is an error, before anything is written); without it they are numbered in the
+design's order, `[1, 0]`, `[2, 0]`, .... `design.yaml` records the map either way.
+
+`design_fingerprint(config)` hashes the files a design depends on beyond its config: for a file
+builder every `*.py` file in its folder, for a module builder the module's file, for a pickle the
+pickle; plus `fingerprint_files` (relative to that folder). It reads files only and never builds
+or imports the design, so a pipeline tool can add it to its cache key and rebuild when the code
+changes.
+
 ---
 
 ## 4. Concepts
@@ -666,7 +707,7 @@ Each step is one function call that reads its inputs and writes only into the fo
 
 | Step | Function | Reads | Writes into its folder |
 |---|---|---|---|
-| design | `build_design(config, workdir)` | a builder function or a `.pickle` | `design.pickle`, `design.yaml`, `design.png` |
+| design | `build_design(config, workdir)` | a builder function or a `.pickle` | `design.pickle`, `design.gds`, `design.yaml`, `design.png` |
 | mesh | `build_mesh(design, config, workdir)` | a design (object, dict or `.pickle`) | `<name>.yaml`, `<name>.pickle`, `geo/<name>.msh`, `geo/<name>.geo_unrolled`, `logs/gmsh_<name>.log` |
 | FreeFEM | `solve_freefem(mesh, config, workdir)` | a mesh folder (or its YAML) | `freefem.yaml`, `edp/`, `logs/`, `results/`, `metadata.yaml` |
 | Palace | `solve_palace(mesh, config, workdir)` | a mesh folder or `.msh` | `palace.json`, `logs/palace.log`, `postpro/`, `metadata.yaml` |
@@ -718,7 +759,7 @@ get their inputs passed explicitly and never read another step's record implicit
 
 | File | Contents |
 |---|---|
-| `design.yaml` | `source`: builder `module:function`, `params`, builder file and its SHA-256 (or the pickle and its SHA-256); `design_sha256`; `layers`; `anchors`; `versions` |
+| `design.yaml` | `source`: builder, `params`, builder file and its SHA-256 (or the pickle and its SHA-256), `fingerprint` and the files it covers; `design_sha256`; `layers`; `anchors`; `gds` (top cell, layer map and where it came from, SHA-256); `versions` (with gdstk, shapely, GEOS) |
 | `<name>.yaml` (mesh) | `meshfile`; all settings (`extrude`, `surfaces`, `pecs`, `pmcs`, `mesh_settings`) with layer names and anchor labels; `physicalVolumes` and `physicalSurfaces` (name -> group id); `summary` (node/element counts, element sizes, worst quality); `versions` |
 | `freefem.yaml` | the mesh record plus the solver settings, with the mesh referenced relative to the run folder |
 | `metadata.yaml` (FreeFEM) | capacitance matrix, electrode order, extracted quantities, `Versions`, `Config File` |
@@ -770,6 +811,7 @@ configs may use the names directly in `Attributes`; `palace_groups(mesh)` lists 
 
 ### 4.6 Files you can open without ZHK
 
+- `design.gds` opens in KLayout; its layer numbers are in `design.yaml` (`gds.layer_map`).
 - `geo/<name>.msh` (gmsh MSH 2.2, ASCII) opens in gmsh and is read by FreeFEM and Palace.
 - `geo/<name>.geo_unrolled` opens in the gmsh GUI with its `.xao`.
 - `edp/*.edp` are plain FreeFEM scripts; run them from the run folder:
@@ -801,6 +843,10 @@ The functions can also be called directly:
 
 With a single input, its name does not matter. The stages never overwrite: a pipeline tool gives
 each stage a fresh folder.
+
+`sim.design_fingerprint(cfg)` is the design stage's fingerprint for the tool's cache key
+([3.6](#36-studies-designs-from-builder-functions)): it changes when the builder's code changes,
+which the config alone does not show.
 
 ---
 
@@ -836,10 +882,10 @@ copied into a design folder with its SHA-256 recorded:
 ```python
 d.export_pickle("dot")                                             # dot.pickle
 print(build_design({"pickle": "dot.pickle"}, "saved/design"))
-print(build_mesh("saved/design/design.pickle", DOT_MESH | {"mesh": None}, "saved/mesh"))
+print(build_mesh("saved/design/design.pickle", DOT_MESH | {"gmsh": None}, "saved/mesh"))
 ```
 
-`"mesh": None` (or leaving `mesh` out) builds the geometry only: a quick check that the layer
+`"gmsh": None` (or leaving `gmsh` out) builds the geometry only: a quick check that the layer
 names and anchors of a config fit a design. Pickles saved with ZHK before 0.6.2 load too.
 
 ### 5.3 Pick electrodes that survive design changes
@@ -887,7 +933,7 @@ Fine elements only where the field changes fast (near gaps and small electrodes)
 small:
 
 ```python
-REFINED = DOT_MESH | {"mesh": {"dim": 3, "fields": {
+REFINED = DOT_MESH | {"gmsh": {"dim": 3, "fields": {
     "Box": [{"Thickness": 5, "VIn": 1.0, "VOut": 5, "box": [-8, 16, -8, 8, -3, 3]}],
     "Distance": [{"lines": "top", "base_z": 0, "sampling": 200,    # the outlines of layer 'top'
                   "SizeMin": 0.3, "SizeMax": 3, "DistMin": 0.5, "DistMax": 4}],
@@ -1033,8 +1079,8 @@ print(record["pecs"]["dot"])          # {'layer': 'top', 'at': ['dot'], 'volume'
 print(record["versions"])             # python, zeroheliumkit (+ commit), gmsh
 ```
 
-`design.yaml` has the builder, its parameters and the SHA-256 of its source file; the FreeFEM and
-Palace `metadata.yaml` have the solver settings and versions.
+`design.yaml` has the builder, its parameters, the SHA-256 of its source file and the design's
+fingerprint; the FreeFEM and Palace `metadata.yaml` have the solver settings and versions.
 
 ---
 
@@ -1109,7 +1155,9 @@ in `zeroheliumkit.design.anchors`.
 
 | Name | Does |
 |---|---|
-| `build_design(config, workdir, *, overwrite=False, preview=True) -> dict` | `{builder: "module:function", params: {...}}` or `{pickle: path}` -> `design.pickle`, `design.yaml`, `design.png`; returns `n_layers`, `n_anchors` |
+| `build_design(config, workdir, *, overwrite=False, preview=True) -> dict` | `{builder: "module:function" or "file.py:function", params: {...}}` or `{pickle: path}`, optional `layer_map`, `fingerprint_files` -> `design.pickle`, `design.gds`, `design.yaml`, `design.png`; returns `n_layers`, `n_anchors` |
+| `design.step.design_fingerprint(config) -> str` | SHA-256 of the builder's files (or the pickle) and `fingerprint_files`; reads files only |
+| `write_gds(design, path, layer_map, top_cell="toplevel", *, overwrite=False)` | a reproducible GDS file; `layer_map` `{name: (layer, datatype)}` must cover every layer with polygons |
 
 ### 6.2 Mesh (`zeroheliumkit.mesh`, extra `[mesh]`)
 
@@ -1172,7 +1220,7 @@ polygons. `AutomaticMeshSizeFieldSettings` (adaptive meshing) is experimental an
 ### 6.6 Steps for pipelines (`zeroheliumkit.sim`)
 
 `design`, `gmsh_mesh`, `freefem_solve`, `freefem_results`, `palace_solve`, `palace_results`; see
-[4.7](#47-zeroheliumkitsim-and-pipeline-tools). Also `tool_versions`.
+[4.7](#47-zeroheliumkitsim-and-pipeline-tools). Also `design_fingerprint` and `tool_versions`.
 
 ### 6.7 Other
 
@@ -1234,7 +1282,12 @@ paths, so results no longer depend on the notebook's working directory.
   in 0.7). `PalaceRunner.run` now waits for Palace instead of opening a Terminal window.
 - GDS: `export_gds(filename, exclude, ...)` takes the layers *not* to export; GDS layer numbers
   come from each layer's `gds_spec` ([3.1.6](#316-import-and-export)). Reading a GDS file:
-  `Reader_GDS(file).extract_geometries(cell, registry)`.
+  `Reader_GDS(file).extract_geometries(cell, registry)`. New: `write_gds` for reproducible files
+  with a strict layer map.
+- Mesh configs: the section with `dim` and `fields` is now `gmsh` (it was `mesh`, so a study
+  config read `mesh.mesh.dim`). `mesh` still works, with a FutureWarning.
+- Mesh YAML: `savedir` is written only without `workdir` (the deprecated `./dump` and `save=`
+  modes).
 
 ---
 

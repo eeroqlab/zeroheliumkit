@@ -1,6 +1,7 @@
 from .anchors import Anchor, MultiAnchor, Skeletone, Layer
 from .core import Entity, Structure
 from .step import build_design
+from .gds import write_gds
 from .supercore import SuperStructure, ContinuousLineBuilder, RoutingConfig, ObjsAlongConfig, GeomCollection
 
 from .geometries import (StraightLine, ArbitraryLine, Taper, Fillet,
@@ -26,4 +27,5 @@ __all__ = [
     "LineExtrudedRectangle", "CornerRounder",
     "RoutingConfig", "ObjsAlongConfig",
     "build_design",
+    "write_gds",
     ]

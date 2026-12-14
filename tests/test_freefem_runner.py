@@ -111,7 +111,8 @@ def test_run_edp_timeout_retries_then_raises(tmp_path, edp):
     exe = fake_freefem(tmp_path, f'echo x >> "{counter}"\nsleep 5')
 
     with pytest.raises(FreeFemError, match="Timeout"):
-        run_edp(edp, exe, edp.parent.parent, tmp_path / "x.log", timeout=0.3, retry=1)
+        # 1 s per attempt: with less, a busy machine may stop the fake before its first line
+        run_edp(edp, exe, edp.parent.parent, tmp_path / "x.log", timeout=1.0, retry=1)
 
     assert len(counter.read_text().splitlines()) == 2
 

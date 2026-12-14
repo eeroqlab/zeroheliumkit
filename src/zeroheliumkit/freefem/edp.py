@@ -54,7 +54,9 @@ def freefem_relpath(path: str | Path, workdir: str | Path) -> str:
 
     FreeFEM scripts are run with ``workdir`` as their current directory, so every path written
     into a script is relative to it. The run folder can then be moved or reached through a
-    symlink and its scripts still find their files. Forward slashes work on every platform and
+    symlink and its scripts still find their files. Symlinks are not resolved: an upstream
+    folder reached through a symlink (a cached stage) is referenced through that symlink, as in
+    the run's YAML, never as its target inside another run's folder. Forward slashes work on every platform and
     need no escaping inside FreeFEM string literals.
 
     Args:
@@ -64,7 +66,7 @@ def freefem_relpath(path: str | Path, workdir: str | Path) -> str:
     Returns:
         str: The relative path, e.g. ``"geo/device.msh"``.
     """
-    return Path(os.path.relpath(Path(path).resolve(), Path(workdir).resolve())).as_posix()
+    return Path(os.path.relpath(os.path.abspath(path), os.path.abspath(workdir))).as_posix()
 
 
 class EDPpreparer():

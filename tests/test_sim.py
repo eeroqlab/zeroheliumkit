@@ -38,7 +38,7 @@ GEOMETRY = {
     "pecs": {"gate": {"layer": "top", "at": "gate", "volume": "metal"},
              "res":  {"layer": "top", "at": ["res"], "volume": "metal"}},
 }
-MESH = GEOMETRY | {"mesh": {"dim": 3, "fields": {"Box": [
+MESH = GEOMETRY | {"gmsh": {"dim": 3, "fields": {"Box": [
     {"Thickness": 4, "VIn": 0.8, "VOut": 3.0, "box": [-10, 10, -10, 10, -4, 6]}]}}}
 
 

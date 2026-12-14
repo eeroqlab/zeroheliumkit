@@ -190,6 +190,28 @@ Changes
   written: a missing volume (e.g. METAL) or a non-number is a ValueError listing the mesh's volumes
   and any names it does not have; extra names only warn. Before, a bare KeyError came from deep in
   the script generator after freefem.yaml was written, so a rerun also needed overwrite=True
+- tests: the FreeFEM timeout/retry test gives each attempt 1 s instead of 0.3 s (it failed now and
+  then on a busy machine, the fake FreeFem++ stopped before it recorded its start)
+- FreeFEM .edp scripts reference the mesh through the path given, like freefem.yaml, instead of the
+  resolved symlink target (a cached upstream stage reached through a symlink pointed into another
+  run's folder)
+- mesh YAML: 'savedir' is written only in the deprecated ./dump and save= modes; with workdir= it
+  recorded the folder as given, e.g. a pipeline's temporary folder
+- design step: builders can be given by file, "path/to/design.py:build", loaded under a name of
+  their own (two designs' design.py, and their same-named helper modules, no longer mix up in
+  one process); builder errors name the builder
+- design_fingerprint(config) (zeroheliumkit.design.step, zeroheliumkit.sim): sha256 over the
+  builder's folder's *.py files (file builders), the module's file (module builders, found without
+  importing it) or the pickle, plus fingerprint_files; for a pipeline's cache key. design.yaml
+  records it and the files it covers
+- write_gds(design, path, layer_map, top_cell, overwrite=False): byte-identical GDS for the same
+  design (fixed timestamp, stable order), layer numbers from layer_map for this write only, a
+  ValueError naming any unmapped layer, FileExistsError for an existing file. export_gds unchanged
+- design step writes design.gds (layer_map from the config, else layers numbered in design order;
+  checked before anything is written) and records the map, the file's sha256 and the gdstk,
+  shapely and GEOS versions
+- mesh config: the section with dim/fields is now 'gmsh' (was 'mesh', i.e. mesh.mesh.dim in a
+  study config); 'mesh' still works with a FutureWarning
 - tested: two design -> mesh -> FreeFEM chains in parallel processes in different folders write
   nothing outside them and give the expected results; the same config again gives the same .msh
   file and capacitances

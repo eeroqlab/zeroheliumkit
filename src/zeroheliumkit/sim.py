@@ -28,8 +28,8 @@ from pathlib import Path
 from ._steps import plain
 from .provenance import tool_versions
 
-__all__ = ["design", "gmsh_mesh", "freefem_solve", "freefem_results", "palace_solve",
-           "palace_results", "tool_versions"]
+__all__ = ["design", "design_fingerprint", "gmsh_mesh", "freefem_solve", "freefem_results",
+           "palace_solve", "palace_results", "tool_versions"]
 
 
 def _upstream(inputs: Mapping, *names: str) -> Path:
@@ -58,6 +58,17 @@ def design(cfg, inputs, out) -> dict:
     """
     from .design.step import build_design
     return build_design(_settings(cfg), out)
+
+
+def design_fingerprint(cfg) -> str:
+    """
+    The fingerprint of the design stage's ``cfg`` for the pipeline's cache key: SHA-256 over the
+    builder's files (or the pickle) and ``fingerprint_files``, without building or importing the
+    design. Changes when the builder's code changes, which the config alone does not show.
+    See zeroheliumkit.design.step.design_fingerprint.
+    """
+    from .design.step import design_fingerprint as fingerprint
+    return fingerprint(_settings(cfg))
 
 
 def gmsh_mesh(cfg, inputs, out) -> dict:

@@ -562,6 +562,7 @@ class GMSHmaker():
             legacy = False
 
         self.workdir = Path(workdir)
+        self.legacy_folder = legacy  # ./dump or save=: the YAML keeps the pre-0.6.2 'savedir'
         self.save = self.workdir / "geo" / name
         self.log_file = self.workdir / "logs" / f"gmsh_{name}.log"
         check_overwrite([self.workdir / f"{name}.yaml", self.save.with_suffix(".msh"),
@@ -1364,7 +1365,9 @@ class GMSHmaker():
 
         # paths are relative to this YAML's folder (the workdir), so the folder can be moved
         gmsh_config ={
-            'savedir': str(self.workdir),  # pre-0.6.2 readers; not read by ZHK any more
+            # 'savedir' only for the deprecated ./dump and save= modes (pre-0.6.2 readers). With
+            # workdir= it would record the folder as given, e.g. a pipeline's temporary folder.
+            **({'savedir': str(self.workdir)} if self.legacy_folder else {}),
             'meshfile': relative_posix(self.save.with_suffix(".msh"), self.workdir),
             **settings_record(*self.given),
             'physicalSurfaces': phys_surfaces,

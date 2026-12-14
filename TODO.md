@@ -28,9 +28,11 @@ Deferred work. Each entry: what, why it was deferred, where to start.
   subprocess meshing, no gmsh patching, never `os.chdir`); check whether the newer gmsh still
   writes the files or can turn them off.
 
-- [ ] **GMSHmaker2D writes no gmsh log** (GMSHmaker writes `logs/gmsh_<name>.log`).
-  Its build is spread over `__init__`, `create_mesh()` and `finalize()`, so the logger needs a
-  start/stop around those. The notebook's "Boolean fragments skipped" warning comes from here.
+- [ ] **GMSHmaker2D (helium surface mesh) has not had the workdir treatment** (2026-12-12):
+  it writes into `<savedir>/geo` with `savedir` defaulting to the current directory, has no
+  overwrite check and writes no gmsh log (GMSHmaker writes `logs/gmsh_<name>.log`). It is not a
+  `zeroheliumkit.sim` stage, so simflow studies don't hit it. Its build is spread over
+  `__init__`, `create_mesh()` and `finalize()`, so the logger needs a start/stop around those. The notebook's "Boolean fragments skipped" warning comes from here.
 
 - [ ] **Mesh `.msh` format / gmsh options** — no change planned; revisit with the gmsh upgrade.
   GMSHmaker writes ASCII MSH 2.2, which Palace 0.14 reads (tested in `tests/test_palace.py`).

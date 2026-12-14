@@ -19,7 +19,7 @@ Config layout (keys other than ``layer``/``lines`` are the settings' own field n
       port: {layer: ports, indices: [1], z: 0}        # or by polygon index
     pmcs:                           # optional
       p0: {volume: vacuum, magnet_axis: [0, 0, 1]}
-    mesh:                           # optional; without it only the geometry is built
+    gmsh:                           # optional; without it only the geometry is built
       dim: 3
       fields:
         Box: [{Thickness: 4, VIn: 0.8, VOut: 8, box: [-10, 10, -10, 10, -5, 5]}]
@@ -31,7 +31,12 @@ Electrodes (``pecs``) are best chosen with ``at``: the label of an anchor inside
 polygon (or a list of them for an electrode of several polygons). Anchors move with the design,
 so a design change that reorders the polygons does not change which polygon is meant. Keys
 starting with ``_`` are execution details (simflow keeps them out of its hashes) and are ignored.
+
+The ``gmsh`` section was called ``mesh`` before 0.6.2 (``mesh.mesh.dim`` in a study config);
+``mesh`` still works, with a FutureWarning.
 """
+
+import warnings
 
 import copy
 import pickle
@@ -66,9 +71,15 @@ def settings_from_config(design, config: Mapping) -> dict:
         GMSHmaker.
     """
     cfg = {k: v for k, v in plain(config).items() if not str(k).startswith("_")}
-    unknown = set(cfg) - {"extrude", "surfaces", "pecs", "pmcs", "mesh"}
+    unknown = set(cfg) - {"extrude", "surfaces", "pecs", "pmcs", "gmsh", "mesh"}
     if unknown:
         raise ValueError(f"unknown mesh config sections: {sorted(unknown)}")
+    if "mesh" in cfg:
+        if "gmsh" in cfg:
+            raise ValueError("the mesh config has both 'gmsh' and its old name 'mesh'; keep 'gmsh'")
+        warnings.warn("the mesh config section 'mesh' (dim, fields, ...) is now called 'gmsh'; "
+                      "'mesh' will be removed in the next release", FutureWarning, stacklevel=3)
+        cfg["gmsh"] = cfg.pop("mesh")
 
     extrude = {}
     for name, c in cfg["extrude"].items():
@@ -98,8 +109,8 @@ def settings_from_config(design, config: Mapping) -> dict:
         pmcs = {name: PMCSettings(**c) for name, c in cfg["pmcs"].items()}
 
     mesh = None
-    if cfg.get("mesh") is not None:
-        m = dict(cfg["mesh"])
+    if cfg.get("gmsh") is not None:
+        m = dict(cfg["gmsh"])
         fields = {}
         for kind, entries in m.pop("fields", {}).items():
             if kind not in FIELD_TYPES:

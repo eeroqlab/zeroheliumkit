@@ -31,7 +31,7 @@ GEOMETRY_CONFIG = {
     },
     "pecs": {"trap": {"layer": "bottom", "indices": [0, 1], "volume": "trap"}},
 }
-MESH_CONFIG = GEOMETRY_CONFIG | {"mesh": {
+MESH_CONFIG = GEOMETRY_CONFIG | {"gmsh": {
     "dim": 3,
     "fields": {"Box": [{"Thickness": 4, "VIn": 1.0, "VOut": 4.0, "box": [-10, 10, -10, 10, -5, 10]}]},
 }}
@@ -78,7 +78,7 @@ def test_settings_from_any_mapping_and_pickled_design(tmp_path):
 
 
 def test_distance_field_lines_from_skeletone_or_layer():
-    cfg = GEOMETRY_CONFIG | {"mesh": {"fields": {"Distance": [
+    cfg = GEOMETRY_CONFIG | {"gmsh": {"fields": {"Distance": [
         {"lines": "skeletone", "base_z": 0, "sampling": 10, "SizeMin": 1, "SizeMax": 4, "DistMin": 1, "DistMax": 2},
         {"lines": "bottom", "base_z": 0, "sampling": 10, "SizeMin": 1, "SizeMax": 4, "DistMin": 1, "DistMax": 2},
     ]}}}
@@ -96,7 +96,7 @@ def test_config_errors_name_the_problem():
     with pytest.raises(TypeError):  # misspelled setting
         settings_from_config(make_device(), {"extrude": {"x": {"layer": "wafer", "heigth": 1}}})
     with pytest.raises(ValueError, match="field type"):
-        settings_from_config(make_device(), GEOMETRY_CONFIG | {"mesh": {"fields": {"Ball": []}}})
+        settings_from_config(make_device(), GEOMETRY_CONFIG | {"gmsh": {"fields": {"Ball": []}}})
 
 
 # ---------------------------------------------------------
@@ -156,3 +156,13 @@ def test_build_mesh_returns_mesh_summary(tmp_path, monkeypatch):
     assert 0 < summary["min_quality"] <= 1
     assert (tmp_path / "mesh" / "geo" / "device.msh").exists()
     assert yaml.safe_load((tmp_path / "mesh" / "device.yaml").read_text())["summary"] == summary
+
+
+def test_old_section_name_mesh_still_works_with_a_warning():
+    new = settings_from_config(make_device(), MESH_CONFIG)
+    old_config = {k: v for k, v in MESH_CONFIG.items() if k != "gmsh"} | {"mesh": MESH_CONFIG["gmsh"]}
+    with pytest.warns(FutureWarning, match="now called 'gmsh'"):
+        old = settings_from_config(make_device(), old_config)
+    assert old["mesh"] == new["mesh"]
+    with pytest.raises(ValueError, match="both 'gmsh' and its old name 'mesh'"):
+        settings_from_config(make_device(), MESH_CONFIG | {"mesh": MESH_CONFIG["gmsh"]})

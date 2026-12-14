@@ -1,6 +1,7 @@
 """The FreeFEM steps: mesh folder + plain config -> run folder + scalars; reading a run back."""
 
 import shutil
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -203,3 +204,25 @@ def test_extra_dielectric_constants_only_warn(tmp_path, box_mesh_dir):
         ffc = configure(box_mesh_dir, tmp_path / "run",
                         {"DIELECTRIC": 11.7, "METAL": 1, "VACUUM": 1.0, "HELIUM": 1.057})
     assert ffc.output_file.is_file()
+
+
+# ---------------------------------------------------------------- symlinked upstream
+
+@pytest.mark.freefem
+def test_symlinked_mesh_is_referenced_through_the_link(tmp_path, box_mesh_dir, freefem_path):
+    """A cached upstream stage reached through a relative symlink: the run's YAML and its
+    .edp scripts both go through the link, never into the other run's folder."""
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    box_mesh_dir.parent.rename(cache / "mesh")
+    run = tmp_path / "r1"
+    run.mkdir()
+    (run / "mesh").symlink_to(Path("..") / "cache" / "mesh", target_is_directory=True)
+
+    solve_freefem(run / "mesh", yaml.safe_load(SOLVER_YAML), run / "freefem", cores=2,
+                  freefem_path=freefem_path)
+    assert yaml.safe_load((run / "freefem" / "freefem.yaml").read_text())["meshfile"] == "../mesh/geo/box.msh"
+    for edp in (run / "freefem" / "edp").glob("*.edp"):
+        text = edp.read_text()
+        assert '"../mesh/geo/box.msh"' in text and "cache" not in text
+    assert read_freefem(run / "freefem")["n_electrodes"] == 2
