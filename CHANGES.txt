@@ -1,8 +1,41 @@
 Changes
 =======
 
-0.6.2
+0.7.0
 ----------------
+- version 0.7.0 (was the unreleased 0.6.2: round 2 added public API); deprecated names and modes
+  (mesh config section 'mesh', the cwd fallback without workdir, the in-place FreeFEM mode,
+  pre-0.7.0 module paths, Palace dataclass configs) now say they go in 0.8.0
+- project root (round 3, C2): the design config key _root and layout_backend.build(root=) resolve
+  relative builder files and pickle paths against the root (else the current directory, as
+  before); fingerprint_files stay relative to the builder's (or pickle's) folder; the root is on
+  sys.path while a builder loads, added only if missing and removed only if added (a caller's
+  sys.path entry is no longer removed when the builder's folder was already on it); with _root,
+  design.yaml records source paths relative to it and the absolute paths and root under
+  _execution
+- design_fingerprint follows imports (C3): the project files a builder imports, directly or
+  through other project files, found with ast without importing (any import statement, inside
+  functions too; builder's folder then root; parent __init__.py; from a import c submodules;
+  relative imports; cycles end); stdlib, installed packages, ZHK and site-packages/dist-packages
+  folders below a search folder are left out; keyed root:<path>; module builders too. Every
+  existing fingerprint changes once
+- builder loading and the fingerprint moved to zeroheliumkit.design.builders (still importable
+  from design.step)
+- GDS cell-name policy (C4): write_gds(..., cell_names={"charset": ..., "max_len": ...}) checks
+  every cell name before writing and lists every offender in one ValueError, never renames;
+  layout_backend.cell_names(layout, top_cell, *, flatten=False): the names write_gds writes, in
+  write order
+- versions (C5): tool_versions() also gives gdstk, shapely, geos, numpy; zeroheliumkit_git is read
+  from the .git files (HEAD, refs, packed-refs, worktrees) without running git, so it has no
+  -dirty suffix unless tool_versions(git_status=True); layout_backend.versions(): the library
+  versions without running any program; design.yaml versions gain numpy
+- docs for round 3: docs.md 3.6 (project root, import following, keys, limits), 3.7 (cell-name
+  rules, versions()), reference tables, migration notes (0.8.0 removals, one-time fingerprint
+  change, -dirty only with git_status=True, new in 0.7.0); Sphinx: new page layout.rst (GDS,
+  layouts, frames, checks), sim.rst (_root, fingerprint, versions, the layout backend),
+  index.rst; sim.rst's step list fixed (the docs build failed on it with currentmodule
+  zeroheliumkit.sim); tapeout notebook: root=, a shared components package the fingerprint
+  follows, cell-name rules, versions
 - freefemer.py - .edp scripts use paths relative to the run folder (savedir), FreeFEM runs with
                  the run folder as its working directory: results no longer depend on the
                  notebook's cwd, and run folders can be moved

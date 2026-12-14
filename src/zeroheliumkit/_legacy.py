@@ -1,9 +1,9 @@
 """
-Pre-0.6.2 names, kept working for one release with a FutureWarning.
+Pre-0.7.0 names, kept working for one release with a FutureWarning.
 
 - Old module paths (``zeroheliumkit.src``, ``zeroheliumkit.fem``, ``zeroheliumkit.helpers`` and
   their submodules) are aliases of the new modules. Old notebooks keep running, and ``.pickle``
-  designs saved before 0.6.2, which reference classes by their old module path, still load.
+  designs saved before 0.7.0, which reference classes by their old module path, still load.
 - Renamed classes and keyword arguments are accepted under their old names.
 
 FutureWarning (not DeprecationWarning) is used so the warnings show up in notebooks.
@@ -39,12 +39,12 @@ LEGACY_PACKAGE_NAMES = ("src", "fem", "helpers")
 
 
 def warn_renamed(old: str, new: str, stacklevel: int = 3):
-    warnings.warn(f"'{old}' was renamed to '{new}'; the old name will be removed in the next release.",
+    warnings.warn(f"'{old}' was renamed to '{new}'; the old name will be removed in 0.8.0.",
                   FutureWarning, stacklevel=stacklevel)
 
 
 def new_module_name(old: str) -> str | tuple[str, ...] | None:
-    """The new module(s) for a pre-0.6.2 module path, or None if ``old`` is not one."""
+    """The new module(s) for a pre-0.7.0 module path, or None if ``old`` is not one."""
     if old in MODULES:
         return MODULES[old]
     for old_pkg in ("zeroheliumkit.src", "zeroheliumkit.helpers"):
@@ -55,7 +55,7 @@ def new_module_name(old: str) -> str | tuple[str, ...] | None:
 
 def _merged_module(old: str, sources: tuple[str, ...]) -> types.ModuleType:
     """A stand-in for an old module whose contents now live in several new modules."""
-    module = types.ModuleType(old, f"Pre-0.6.2 alias of {' + '.join(sources)}")
+    module = types.ModuleType(old, f"Pre-0.7.0 alias of {' + '.join(sources)}")
     if old in OLD_PACKAGES:
         module.__path__ = []  # a package, so the old submodules can be imported below it
     module.__all__ = []
@@ -111,7 +111,7 @@ class _AliasFinder(importlib.abc.MetaPathFinder):
 
 
 def install():
-    """Makes the pre-0.6.2 module paths importable (idempotent)."""
+    """Makes the pre-0.7.0 module paths importable (idempotent)."""
     if not any(isinstance(f, _AliasFinder) for f in sys.meta_path):
         sys.meta_path.insert(0, _AliasFinder())
 

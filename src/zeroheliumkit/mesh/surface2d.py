@@ -27,7 +27,7 @@ def removekey(d, key):
 
 
 class GMSHmaker2D():
-    @renamed_kwargs(electode_config="electrode_config")  # pre-0.6.2 spelling
+    @renamed_kwargs(electode_config="electrode_config")  # pre-0.7.0 spelling
     def __init__(self,
                  layout: Structure | Entity,
                  electrode_config: dict,

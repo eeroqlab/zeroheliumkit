@@ -1,7 +1,7 @@
 """
 palacer.py
 
-Deprecated since 0.6.2, to be removed in 0.7: Palace configs are plain dicts (or YAML) laid out
+Deprecated since 0.7.0, to be removed in 0.8.0: Palace configs are plain dicts (or YAML) laid out
 like Palace's JSON config, run with ``solve_palace``. These dataclasses cover only part of
 Palace's config; ``PalaceRunner.run`` now runs Palace in the current folder and waits for it.
 """
@@ -203,7 +203,7 @@ class PalaceRunner:
         """
         Runs Palace in the current folder (where the paths in the config are relative to) and
         waits for it to finish, streaming its output here and to ``<Output><json_name>.log``.
-        Until 0.6.2 this opened a new Terminal window and returned at once.
+        Until 0.7.0 this opened a new Terminal window and returned at once.
 
         Args:
             multicore (int, optional): MPI processes. Defaults to 1.

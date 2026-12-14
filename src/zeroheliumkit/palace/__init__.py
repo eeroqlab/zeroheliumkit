@@ -35,7 +35,7 @@ __all__ = [
     "default_np",
     "PalaceError",
     "PalaceConfigError",
-    # deprecated, removed in 0.7
+    # deprecated, removed in 0.8.0
     "PalaceRunner",
     "PalaceConfig",
     "ProblemConfig",

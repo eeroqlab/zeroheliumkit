@@ -24,6 +24,7 @@ layers (named ``_...``) are never written.
 import copy
 import datetime
 import os
+import re
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -84,8 +85,69 @@ def gds_polygons(layer: Layer, gds_layer: int, datatype: int) -> list:
     return polygons
 
 
+def gds_cell_names(design, top_cell: str = "toplevel", *, flatten: bool = False) -> list[str]:
+    """
+    The cell names ``write_gds`` writes for ``design``, in the order it writes them: for a die,
+    ``<top_cell>_<cell name>`` per cell sorted by name, then ``top_cell``; for a single design
+    or with ``flatten=True``, ``[top_cell]``.
+    """
+    if isinstance(design, Layout) and not flatten and list(design.cells) != [""]:
+        return [f"{top_cell}_{name}" for name in sorted(design.cells)] + [top_cell]
+    return [top_cell]
+
+
+def check_cell_names(names: list[str], policy: Mapping | None) -> None:
+    """
+    Checks GDS cell names against a policy ``{"charset": "<regex character class>", "max_len":
+    int}`` (either key may be left out), e.g. ``{"charset": "A-Za-z0-9_?$", "max_len": 32}`` for
+    the original GDSII rule. Names are never changed.
+
+    Raises:
+        ValueError: listing every name that breaks a rule, and the rule; or for a malformed
+            policy (unknown keys, an invalid character class, a max_len that is not a positive
+            integer).
+    """
+    if policy is None:
+        return
+    policy = dict(policy)
+    unknown = set(policy) - {"charset", "max_len"}
+    if unknown:
+        raise ValueError(f"cell_names policy: unknown keys {sorted(unknown)}; "
+                         f"use 'charset' and 'max_len'")
+    charset, max_len = policy.get("charset"), policy.get("max_len")
+    if max_len is not None and (isinstance(max_len, bool) or not isinstance(max_len, int)
+                                or max_len < 1):
+        raise ValueError(f"cell_names policy: max_len must be a positive integer, got {max_len!r}")
+    allowed = None
+    if charset is not None:
+        if not isinstance(charset, str) or not charset or "]" in charset.replace("\\]", ""):
+            raise ValueError(f"cell_names policy: charset must be the inside of a regex character "
+                             f"class such as 'A-Za-z0-9_?$', got {charset!r}")
+        try:
+            allowed = re.compile(f"[{charset}]")
+        except re.error as exc:
+            raise ValueError(f"cell_names policy: charset {charset!r} is not a valid regex "
+                             f"character class ({exc})") from None
+    problems = []
+    for name in names:
+        broken = []
+        if allowed is not None:
+            bad = sorted({ch for ch in name if not allowed.fullmatch(ch)})
+            if bad or not name:
+                broken.append(f"characters {''.join(bad)!r} not in [{charset}]" if bad
+                              else "empty name")
+        if max_len is not None and len(name) > max_len:
+            broken.append(f"{len(name)} characters, more than max_len {max_len}")
+        if broken:
+            problems.append(f"{name!r}: {'; '.join(broken)}")
+    if problems:
+        raise ValueError(f"{len(problems)} GDS cell name(s) break the cell_names policy:\n  "
+                         + "\n  ".join(problems))
+
+
 def write_gds(design, path: str | Path, layer_map: Mapping, top_cell: str = "toplevel", *,
-              overwrite: bool = False, flatten: bool = False) -> None:
+              overwrite: bool = False, flatten: bool = False,
+              cell_names: Mapping | None = None) -> None:
     """
     Writes ``design`` to the GDS file ``path`` (used as given; no suffix is added).
 
@@ -99,14 +161,18 @@ def write_gds(design, path: str | Path, layer_map: Mapping, top_cell: str = "top
         top_cell (str): Name of the top cell. Defaults to "toplevel".
         overwrite (bool): Replace an existing file. Defaults to False.
         flatten (bool): Write a die's cells into the top cell instead of one subcell each.
+        cell_names (Mapping, optional): A policy for every cell name written,
+            ``{"charset": "A-Za-z0-9_?$", "max_len": 32}`` (see check_cell_names), checked before
+            anything is written. Names are never changed. Defaults to no check.
 
     Raises:
-        ValueError: if a layer with polygons is not in ``layer_map`` (naming it), or the map
-            is malformed.
+        ValueError: if a layer with polygons is not in ``layer_map`` (naming it), the map is
+            malformed, or cell names break ``cell_names`` (listing all of them).
         FileExistsError: if ``path`` exists and ``overwrite`` is False.
     """
     path = Path(path)
     mapping = normalize_layer_map(layer_map)
+    check_cell_names(gds_cell_names(design, top_cell, flatten=flatten), cell_names)
     if isinstance(design, Layout):
         cells = {name: design_layers(cell) for name, cell in sorted(design.cells.items())}
     else:

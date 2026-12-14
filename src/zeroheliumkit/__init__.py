@@ -17,7 +17,7 @@ from .design import *
 from .provenance import tool_versions
 
 from . import _legacy
-_legacy.install()  # pre-0.6.2 module paths (zeroheliumkit.src, .fem, .helpers) keep working
+_legacy.install()  # pre-0.7.0 module paths (zeroheliumkit.src, .fem, .helpers) keep working
 
 # Simulation classes need the optional extras (gmsh, polars, ...), so they are imported only on
 # first use: `import zeroheliumkit` works with the core install, and `zeroheliumkit.GMSHmaker`

@@ -514,7 +514,7 @@ class GMSHmaker():
         name (str, optional): base name of the written files. Defaults to "device".
         overwrite (bool, optional): write over existing outputs. If False, existing outputs raise
             FileExistsError. Defaults to False with ``workdir``, True with ``save`` or no workdir
-            (the pre-0.6.2 behaviour).
+            (the pre-0.7.0 behaviour).
         design (Structure | Entity | dict | str | Path, optional): The design, or a ``.pickle`` of
             it. Needed when settings name layers (``ExtrudeSettings("wafer", ...)``), anchors
             (``PECSettings(..., at="gate")``) or ``"skeletone"`` instead of giving geometry.
@@ -562,7 +562,7 @@ class GMSHmaker():
             legacy = False
 
         self.workdir = Path(workdir)
-        self.legacy_folder = legacy  # ./dump or save=: the YAML keeps the pre-0.6.2 'savedir'
+        self.legacy_folder = legacy  # ./dump or save=: the YAML keeps the pre-0.7.0 'savedir'
         self.save = self.workdir / "geo" / name
         self.log_file = self.workdir / "logs" / f"gmsh_{name}.log"
         check_overwrite([self.workdir / f"{name}.yaml", self.save.with_suffix(".msh"),
@@ -1365,7 +1365,7 @@ class GMSHmaker():
 
         # paths are relative to this YAML's folder (the workdir), so the folder can be moved
         gmsh_config ={
-            # 'savedir' only for the deprecated ./dump and save= modes (pre-0.6.2 readers). With
+            # 'savedir' only for the deprecated ./dump and save= modes (pre-0.7.0 readers). With
             # workdir= it would record the folder as given, e.g. a pipeline's temporary folder.
             **({'savedir': str(self.workdir)} if self.legacy_folder else {}),
             'meshfile': relative_posix(self.save.with_suffix(".msh"), self.workdir),
@@ -1403,5 +1403,5 @@ class GMSHmaker():
             print("look into .pmcs attribute for normals or surface_currents details")
 
 
-# pre-0.6.2 name, removed in the next release
+# pre-0.7.0 name, removed in 0.8.0
 __getattr__ = renamed_attribute(globals(), PMCSetting="PMCSettings")

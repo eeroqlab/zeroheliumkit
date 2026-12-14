@@ -32,7 +32,7 @@ polygon (or a list of them for an electrode of several polygons). Anchors move w
 so a design change that reorders the polygons does not change which polygon is meant. Keys
 starting with ``_`` are execution details (simflow keeps them out of its hashes) and are ignored.
 
-The ``gmsh`` section was called ``mesh`` before 0.6.2 (``mesh.mesh.dim`` in a study config);
+The ``gmsh`` section was called ``mesh`` before 0.7.0 (``mesh.mesh.dim`` in a study config);
 ``mesh`` still works, with a FutureWarning.
 """
 
@@ -78,7 +78,7 @@ def settings_from_config(design, config: Mapping) -> dict:
         if "gmsh" in cfg:
             raise ValueError("the mesh config has both 'gmsh' and its old name 'mesh'; keep 'gmsh'")
         warnings.warn("the mesh config section 'mesh' (dim, fields, ...) is now called 'gmsh'; "
-                      "'mesh' will be removed in the next release", FutureWarning, stacklevel=3)
+                      "'mesh' will be removed in 0.8.0", FutureWarning, stacklevel=3)
         cfg["gmsh"] = cfg.pop("mesh")
 
     extrude = {}

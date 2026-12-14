@@ -29,7 +29,7 @@ def warn_cwd_fallback(call: str, default: str):
     warnings.warn(
         f"{call} without workdir= writes into '{default}' relative to the current working "
         f"directory and overwrites earlier results. Pass workdir= (and overwrite=True to rerun "
-        f"into the same folder); the cwd fallback will be removed in the next release.",
+        f"into the same folder); the cwd fallback will be removed in 0.8.0.",
         FutureWarning, stacklevel=3)
 
 
@@ -42,7 +42,7 @@ def resolve_config_path(path: str | Path, config_dir: str | Path) -> Path:
     """
     Resolves a path stored in a config YAML.
 
-    Since 0.6.2 such paths are relative to the YAML's folder. Older YAMLs store them relative to
+    Since 0.7.0 such paths are relative to the YAML's folder. Older YAMLs store them relative to
     the working directory at the time, so that is the fallback if the path is not found next to
     the YAML.
     """

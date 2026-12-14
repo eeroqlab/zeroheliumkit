@@ -83,7 +83,7 @@ class EDPpreparer():
         with open(config_file, 'r') as file:
             self.config = yaml.safe_load(file)
 
-        # the run folder is where the config is, also for pre-0.6.2 configs (GMSHmaker wrote
+        # the run folder is where the config is, also for pre-0.7.0 configs (GMSHmaker wrote
         # them into their 'savedir'), so the folder can be moved
         self.workdir = Path(config_file).parent
         self.meshfile = resolve_config_path(self.config["meshfile"], self.workdir)
@@ -116,7 +116,7 @@ class EDPpreparer():
         """
         curvature = extract_cfg.get('curvature_config')
         script = curvature["script"]
-        if "meshfile" in curvature:  # since 0.6.2 the mesh path is filled in here
+        if "meshfile" in curvature:  # since 0.7.0 the mesh path is filled in here
             meshfile = resolve_config_path(curvature["meshfile"], self.workdir)
             script = script.replace(MESH_PLACEHOLDER, freefem_relpath(meshfile, self.workdir))
         code  = headerFrame("HELIUM CURVATURE")

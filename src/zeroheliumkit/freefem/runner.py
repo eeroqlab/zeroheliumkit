@@ -300,7 +300,7 @@ class FreeFEM():
             there.
         overwrite (bool, optional): Write over the outputs of an earlier run in that folder. If
             False, they raise FileExistsError. Defaults to False, or True for a config that
-            FFconfigurator merged in place (the pre-0.6.2 single-folder flow).
+            FFconfigurator merged in place (the pre-0.7.0 single-folder flow).
     """
     def __init__(self, config_file: str, overwrite: Optional[bool] = None):
 

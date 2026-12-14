@@ -1,4 +1,4 @@
-"""Explicit run folders (workdir), overwrite protection and the pre-0.6.2 cwd fallback."""
+"""Explicit run folders (workdir), overwrite protection and the pre-0.7.0 cwd fallback."""
 
 import os
 import subprocess
@@ -148,7 +148,7 @@ def test_freefem_refuses_a_used_run_folder(box_config, elsewhere):
 
 
 # ---------------------------------------------------------
-# pre-0.6.2 single-folder flow
+# pre-0.7.0 single-folder flow
 # ---------------------------------------------------------
 
 def test_in_place_config_flow_still_works_and_reruns(box_mesh_dir):

@@ -25,5 +25,5 @@ __all__ = [
     "settings_from_config",
     ]
 
-# pre-0.6.2 name, removed in the next release
+# pre-0.7.0 name, removed in 0.8.0
 __getattr__ = renamed_attribute(globals(), PMCSetting="PMCSettings")

@@ -50,7 +50,7 @@ Running
 Deprecated config classes
 -------------------------
 
-Deprecated in 0.6.2 and removed in 0.7: they cover only part of Palace's config. Write the config
+Deprecated in 0.7.0 and removed in 0.8.0: they cover only part of Palace's config. Write the config
 as a dict or YAML file instead.
 
 .. currentmodule:: zeroheliumkit.palace.palacer

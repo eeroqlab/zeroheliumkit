@@ -246,7 +246,67 @@ def test_build_loads_files_and_names_the_builder(tmp_path):
 
 
 def test_backend_has_the_functions_and_does_not_import_simflow():
-    assert set(B.__all__) == {"build", "write_gds", "preview", "anchors", "footprint", "place",
-                              "compose", "check", "diff", "usable_area"}
+    assert set(B.__all__) == {"build", "write_gds", "cell_names", "preview", "anchors",
+                              "footprint", "place", "compose", "check", "diff", "usable_area",
+                              "versions"}
     assert all(callable(getattr(B, name)) for name in B.__all__)
     assert "simflow" not in sys.modules
+
+
+# ---------------------------------------------------------------- cell-name policy (round 3, C4)
+
+STRICT = {"charset": "A-Za-z0-9_?$", "max_len": 32}
+
+
+def strict_die():
+    f = frame(1000, 50)
+    d = Layout.of(device())
+    return B.compose(f, [B.place(d, "center", (300, 300), namespace="q1"),
+                         B.place(d, "center", (600, 600), namespace="q2")], top_cell="T003_A")
+
+
+def test_cell_names_predict_the_written_cells_in_order(tmp_path):
+    names = B.cell_names(strict_die(), "T003_A")
+    assert names == ["T003_A_frame", "T003_A_q1", "T003_A_q2", "T003_A"]
+    B.write_gds(strict_die(), tmp_path / "d.gds", MAP, "T003_A", cell_names=STRICT)
+    assert [c.name for c in gdstk.read_gds(str(tmp_path / "d.gds")).cells] == names
+    assert B.cell_names(strict_die(), "T003_A", flatten=True) == ["T003_A"]
+    assert B.cell_names(Layout.of(device()), "X") == ["X"]
+
+
+def test_policy_lists_every_offending_name_before_writing(tmp_path):
+    d = Layout.of(device())
+    long_ns = "q" * 30                                   # T_ + 30 = 32: fits; T_ + 31 does not
+    die = B.compose(frame(1000, 50), [
+        B.place(d, "center", (300, 300), namespace="CQ-D007_q1"),        # hyphen
+        B.place(d, "center", (500, 500), namespace=long_ns),             # 32 characters: fine
+        B.place(d, "center", (700, 700), namespace=long_ns + "x")], top_cell="T")  # 33
+    with pytest.raises(ValueError) as info:
+        B.write_gds(die, tmp_path / "d.gds", MAP, "T", cell_names=STRICT)
+    message = str(info.value)
+    assert message.startswith("2 GDS cell name(s) break")
+    assert "'T_CQ-D007_q1': characters '-' not in [A-Za-z0-9_?$]" in message
+    assert f"'T_{long_ns}x': 33 characters, more than max_len 32" in message
+    assert f"'T_{long_ns}':" not in message
+    assert not (tmp_path / "d.gds").exists()
+    # without a policy, as before
+    B.write_gds(die, tmp_path / "d.gds", MAP, "T")
+
+
+def test_policy_checks_the_top_cell_and_a_flat_file(tmp_path):
+    with pytest.raises(ValueError, match=r"'T-1': characters '-'"):
+        B.write_gds(strict_die(), tmp_path / "d.gds", MAP, "T-1", flatten=True, cell_names=STRICT)
+    from zeroheliumkit import write_gds
+    with pytest.raises(ValueError, match="more than max_len 3"):
+        write_gds(device(), tmp_path / "s.gds", MAP, "long", cell_names={"max_len": 3})
+
+
+@pytest.mark.parametrize("policy, message", [
+    ({"charset": "A-Z", "maxlen": 3}, "unknown keys"),
+    ({"max_len": 0}, "positive integer"),
+    ({"charset": "z-a"}, "not a valid regex"),
+    ({"charset": "A-Z][0-9"}, "inside of a regex character class"),
+])
+def test_malformed_policies_raise(tmp_path, policy, message):
+    with pytest.raises(ValueError, match=message):
+        B.write_gds(strict_die(), tmp_path / "d.gds", MAP, "T", cell_names=policy)

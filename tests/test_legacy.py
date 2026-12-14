@@ -1,4 +1,4 @@
-"""Pre-0.6.2 module paths and names keep working for one release, with a FutureWarning."""
+"""Pre-0.7.0 module paths and names keep working for one release, with a FutureWarning."""
 
 import inspect
 import pickle
@@ -111,7 +111,7 @@ def make_structure():
 
 def test_pickle_saved_before_restructure_loads(tmp_path):
     # Protocol 2 writes class paths as plain text, so the module path can be swapped for the
-    # pre-0.6.2 one. Newer protocols store the same path and are resolved the same way on load.
+    # pre-0.7.0 one. Newer protocols store the same path and are resolved the same way on load.
     data = pickle.dumps(make_structure(), protocol=2)
     assert b"zeroheliumkit.design." in data
     old = data.replace(b"zeroheliumkit.design.", b"zeroheliumkit.src.")

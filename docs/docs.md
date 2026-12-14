@@ -77,11 +77,14 @@ takes an explicit path.
 ```python
 import zeroheliumkit as zhk
 
-versions = zhk.tool_versions()   # Python, ZHK (+ git commit of an editable install), gmsh, FreeFem++
+versions = zhk.tool_versions()   # Python, ZHK (+ git commit), gdstk, shapely, GEOS, numpy, gmsh, FreeFem++
 print(versions)
 ```
 
 `tool_versions("palace")` adds the Palace version. A tool that is not found shows as `None`.
+`zeroheliumkit_git` is the commit of an editable install, read from its `.git` files without
+running `git`; `tool_versions(git_status=True)` also runs `git status` and adds `-dirty` when the
+checkout has uncommitted changes.
 The same record is written into every mesh and run folder (see [4.3](#43-what-each-step-records)).
 
 Run the test suite with `python -m pytest`. Tests that need FreeFem++ or Palace are skipped when
@@ -673,10 +676,11 @@ The `study` notebook does this for five radii with plots. For many points, or on
 pipeline tool can run the same steps ([4.7](#47-zeroheliumkitsim-and-pipeline-tools)).
 
 **A builder given by its file.** `builder` may also name a Python file:
-`"designs/trap/devices.py:make_trap"` (relative to the current directory, or absolute). The file
-is loaded under a name of its own, so two designs that both keep their builder in a `design.py`
-do not mix up, and it may import helper modules next to it (`from helpers import ...`) at its top.
-Each design gets its own helpers even when they have the same names.
+`"designs/trap/devices.py:make_trap"` (relative to the project root `_root` if given, else to the
+current directory, or absolute). The file is loaded under a name of its own, so two designs that
+both keep their builder in a `design.py` do not mix up, and it may import helper modules next to
+it (`from helpers import ...`) at its top. Each design gets its own helpers even when they have
+the same names.
 
 ```python
 from zeroheliumkit.design.step import design_fingerprint
@@ -691,11 +695,48 @@ The design step also writes `design.gds`. With `layer_map` the layers get those 
 missing from it is an error, before anything is written); without it they are numbered in the
 design's order, `[1, 0]`, `[2, 0]`, .... `design.yaml` records the map either way.
 
-`design_fingerprint(config)` hashes the files a design depends on beyond its config: for a file
-builder every `*.py` file in its folder, for a module builder the module's file, for a pickle the
-pickle; plus `fingerprint_files` (relative to that folder). It reads files only and never builds
-or imports the design, so a pipeline tool can add it to its cache key and rebuild when the code
-changes.
+`design_fingerprint(config)` hashes the files a design depends on beyond its config, so a pipeline
+tool can add it to its cache key and rebuild when the code changes. It reads files only and never
+builds or imports the design. It covers:
+
+- for a file builder, every `*.py` file in its folder; for a module builder, the module's file;
+  for a pickle, the pickle;
+- every **project file the builder imports**, directly or through other project files: a
+  `components/` package the designs share, for example. Imports are read from the source with
+  `ast`, anywhere in a file (inside functions too), and looked up first in the builder's folder,
+  then in the project root (`_root`, else the current directory): `a.b` as `a/b.py` or
+  `a/b/__init__.py` with each parent package's `__init__.py`; `from a import c` also as the
+  submodule `a/c.py`; relative imports from the importing file's folder. Each file found is
+  followed in turn (import cycles end). The standard library, installed packages and ZHK itself
+  are left out;
+- `fingerprint_files`: data files the builder reads (relative to the builder's or pickle's
+  folder, or absolute).
+
+Files in the builder's folder are keyed by their path in it (`design.py`), imported project files
+by `root:<path in the root>` (`root:components/resonators.py`). `design.yaml` lists them all under
+`source.fingerprint_files`, so you can see what counted. Not followed: imports with a computed
+name (`importlib.import_module(name)`, `__import__`), compiled extensions, and data files read by
+project code (list those in `fingerprint_files`).
+
+**A project root.** Pipeline tools keep paths relative to a project root and don't change the
+current directory, so the design config takes the root as `_root` (an execution detail, left out
+of the tool's hashes). With it, relative builder files and `pickle` paths are relative to the root,
+the root is on `sys.path` while the builder loads (added only if missing, and removed afterwards
+only if it was added), and `design.yaml` records the source paths relative to the root, with the
+absolute ones under `_execution`. The same project copied elsewhere gives the same fingerprint, the
+same `design.gds` and the same `design.yaml` apart from `_execution`:
+
+```python
+import os
+
+ROOTED = {"builder": "devices.py:make_trap", "params": {"radius": 2.0}, "_root": os.getcwd()}
+print(design_fingerprint(ROOTED) == design_fingerprint(FILE_TRAP))   # True: same files, same keys
+```
+
+Import helpers from the builder's folder at the top of the file: an import inside the builder
+function runs after loading, when that folder is no longer on `sys.path`. Project packages under
+the root (`components`) are found there too when the root stays on `sys.path`, as pipeline tools
+keep it.
 
 
 ### 3.7 Layouts, dies and tapeouts
@@ -833,11 +874,31 @@ print(B.diff("CQ-T003_A.gds", "CQ-T003_A_gap40.gds", "diff.png"))   # {'1/0': 40
   merges several dies. The subcells hold the already placed polygons and are referenced without
   a transform. `flatten=True` writes one cell. The same die gives the same bytes; placement order
   does not matter.
+- `versions()` gives the versions that decide the GDS bytes (Python, ZHK and its git commit,
+  gdstk, shapely, GEOS, numpy) for a release record, without running any program.
 - Layers whose names start with `_` are construction layers (the frame's `_usable` area): shown
   dashed in previews, never written or checked.
 - `footprint(layout, margin, mode)` gives the occupied area (`bbox`, `hull` or `exact`) for
   overlap and boundary checks; `diff(gds_a, gds_b, png)` gives the XOR area per GDS layer, zero
   when two files have the same geometry whatever their bytes.
+
+
+**Cell-name rules.** The original GDSII rule allows at most 32 characters from `A–Z a–z 0–9 _ ?
+$`, and strict fab flows may refuse hyphens or long names. Pass the fab's rule to `write_gds` as
+`cell_names={"charset": "A-Za-z0-9_?$", "max_len": 32}`: every name written is checked before
+anything is written, and one `ValueError` lists each name that breaks it. Names are never
+changed, so choose namespaces that fit (`<top_cell>_` comes in front of each).
+`cell_names(die, top_cell)` returns the names `write_gds` would write, in write order, to check a
+die beforehand:
+
+```python
+print(B.cell_names(die, "CQ-T003_A"))
+try:
+    B.write_gds(die, "strict.gds", LAYER_MAP, "CQ-T003_A",
+                cell_names={"charset": "A-Za-z0-9_?$", "max_len": 32})
+except ValueError as exc:
+    print(exc)                           # all 5 names: the hyphen of 'CQ-'
+```
 
 **Frames.** `zeroheliumkit.design.frames.frame(size, lane, markers="corners", label=None,
 layers=None, marker_size=100, keepout=None)` draws the outline and dicing lanes (inside the die
@@ -884,7 +945,7 @@ Rules that hold for every step:
   config gives the same mesh file and the same capacitances.
 
 The classes underneath (`GMSHmaker`, `FFconfigurator`, `FreeFEM`) follow the same rules when they
-get a `workdir`. Without one, they keep the pre-0.6.2 behaviour (write into `./dump` or next to
+get a `workdir`. Without one, they keep the pre-0.7.0 behaviour (write into `./dump` or next to
 the mesh) with a deprecation warning.
 
 ### 4.2 Configs
@@ -915,7 +976,7 @@ get their inputs passed explicitly and never read another step's record implicit
 
 | File | Contents |
 |---|---|
-| `design.yaml` | `source`: builder, `params`, builder file and its SHA-256 (or the pickle and its SHA-256), `fingerprint` and the files it covers; `design_sha256`; `layers`; `anchors`; `gds` (top cell, layer map and where it came from, SHA-256); `versions` (with gdstk, shapely, GEOS) |
+| `design.yaml` | `source`: builder, `params`, builder file and its SHA-256 (or the pickle and its SHA-256), `fingerprint` and the files it covers; `design_sha256`; `layers`; `anchors`; `gds` (top cell, layer map and where it came from, SHA-256); `versions` (with gdstk, shapely, GEOS, numpy); with `_root`, `_execution` (the root and absolute source paths) |
 | `<name>.yaml` (mesh) | `meshfile`; all settings (`extrude`, `surfaces`, `pecs`, `pmcs`, `mesh_settings`) with layer names and anchor labels; `physicalVolumes` and `physicalSurfaces` (name -> group id); `summary` (node/element counts, element sizes, worst quality); `versions` |
 | `freefem.yaml` | the mesh record plus the solver settings, with the mesh referenced relative to the run folder |
 | `metadata.yaml` (FreeFEM) | capacitance matrix, electrode order, extracted quantities, `Versions`, `Config File` |
@@ -1001,8 +1062,8 @@ With a single input, its name does not matter. The stages never overwrite: a pip
 each stage a fresh folder.
 
 `sim.design_fingerprint(cfg)` is the design stage's fingerprint for the tool's cache key
-([3.6](#36-studies-designs-from-builder-functions)): it changes when the builder's code changes,
-which the config alone does not show.
+([3.6](#36-studies-designs-from-builder-functions)): it changes when the builder's code, or project
+code it imports, changes, which the config alone does not show. Pass the project root as `_root`.
 
 ---
 
@@ -1042,7 +1103,7 @@ print(build_mesh("saved/design/design.pickle", DOT_MESH | {"gmsh": None}, "saved
 ```
 
 `"gmsh": None` (or leaving `gmsh` out) builds the geometry only: a quick check that the layer
-names and anchors of a config fit a design. Pickles saved with ZHK before 0.6.2 load too.
+names and anchors of a config fit a design. Pickles saved with ZHK before 0.7.0 load too.
 
 ### 5.3 Pick electrodes that survive design changes
 
@@ -1311,9 +1372,9 @@ in `zeroheliumkit.design.anchors`.
 
 | Name | Does |
 |---|---|
-| `build_design(config, workdir, *, overwrite=False, preview=True) -> dict` | `{builder: "module:function" or "file.py:function", params: {...}}` or `{pickle: path}`, optional `layer_map`, `fingerprint_files` -> `design.pickle`, `design.gds`, `design.yaml`, `design.png`; returns `n_layers`, `n_anchors` |
-| `design.step.design_fingerprint(config) -> str` | SHA-256 of the builder's files (or the pickle) and `fingerprint_files`; reads files only |
-| `write_gds(design, path, layer_map, top_cell="toplevel", *, overwrite=False)` | a reproducible GDS file; `layer_map` `{name: (layer, datatype)}` must cover every layer with polygons |
+| `build_design(config, workdir, *, overwrite=False, preview=True) -> dict` | `{builder: "module:function" or "file.py:function", params: {...}}` or `{pickle: path}`, optional `layer_map`, `fingerprint_files`, `_root` -> `design.pickle`, `design.gds`, `design.yaml`, `design.png`; returns `n_layers`, `n_anchors` |
+| `design.step.design_fingerprint(config) -> str` | SHA-256 of the builder's files (or the pickle), the project files it imports and `fingerprint_files`; reads files only |
+| `write_gds(design, path, layer_map, top_cell="toplevel", *, overwrite=False, flatten=False, cell_names=None)` | a reproducible GDS file; `layer_map` `{name: (layer, datatype)}` must cover every layer with polygons; optional cell-name policy |
 
 ### 6.2 Mesh (`zeroheliumkit.mesh`, extra `[mesh]`)
 
@@ -1364,7 +1425,7 @@ polygons. `AutomaticMeshSizeFieldSettings` (adaptive meshing) is experimental an
 | `run_palace(config_file, *, log_file, np, nt, launcher, launcher_args, executable, timeout, quiet, dry_run, workdir)` | runs Palace on a written `palace.json` |
 | `detect_palace()`, `default_np()` | the `palace` launcher found; default MPI processes (available cores − 2) |
 | `PalaceError`, `PalaceConfigError` | a run failed (log path and Palace's message) / a config has problems |
-| `PalaceRunner`, `PalaceConfig`, `ProblemConfig`, ... † | the dataclass configs; deprecated, removed in 0.7 |
+| `PalaceRunner`, `PalaceConfig`, `ProblemConfig`, ... † | the dataclass configs; deprecated, removed in 0.8.0 |
 
 ### 6.5 Analysis (`zeroheliumkit.analysis`, core install)
 
@@ -1381,8 +1442,9 @@ polygons. `AutomaticMeshSizeFieldSettings` (adaptive meshing) is experimental an
 
 | Name | Does |
 |---|---|
-| `build(builder, params) -> layout` | calls a builder (`"module:function"` or `"file.py:function"`); errors name it |
-| `write_gds(layout, path, layer_map, top_cell, *, flatten=False)` | byte-identical GDS; one subcell per placement; unmapped layer: `ValueError`; existing file: `FileExistsError` |
+| `build(builder, params, *, root=None) -> layout` | calls a builder (`"module:function"` or `"file.py:function"`, relative to `root`); errors name it |
+| `write_gds(layout, path, layer_map, top_cell, *, flatten=False, cell_names=None)` | byte-identical GDS; one subcell per placement; unmapped layer: `ValueError`; existing file: `FileExistsError`; names breaking `cell_names`: `ValueError` listing them |
+| `cell_names(layout, top_cell, *, flatten=False) -> [name]` | the cell names `write_gds` writes, in write order |
 | `preview(layout, path, labels=None)` | a PNG, labels `{text: (x, y)}` |
 | `anchors(layout) -> {name: (x, y)}` | placements prefixed `"<namespace>/"` |
 | `footprint(layout, margin=0, mode="bbox", layers=None) -> [polygon]` | `bbox`, `hull` or `exact` |
@@ -1391,6 +1453,7 @@ polygons. `AutomaticMeshSizeFieldSettings` (adaptive meshing) is experimental an
 | `check(layout, layer_map, rules) -> [violation]` | `{rule, layer, value, limit, location}`; see [3.7](#37-layouts-dies-and-tapeouts) |
 | `diff(gds_a, gds_b, path_png=None) -> {"layer/datatype": µm²}` | XOR area per GDS layer |
 | `usable_area(frame) -> [ring]` | the first ring the outside, further rings holes |
+| `versions() -> {name: version}` | python, ZHK, its git commit, gdstk, shapely, GEOS, numpy; runs no program |
 
 The same functions are in `zeroheliumkit.design.layout`, `.frames` and `.checks`; also
 `text_label(text, layer, height, at, anchor="center")` and `frame(...)`.
@@ -1399,7 +1462,7 @@ The same functions are in `zeroheliumkit.design.layout`, `.frames` and `.checks`
 
 | Name | Does |
 |---|---|
-| `zeroheliumkit.tool_versions(*tools, freefem_path=None, palace_path=None)` | versions of Python, ZHK, gmsh, FreeFem++, Palace |
+| `zeroheliumkit.tool_versions(*tools, freefem_path=None, palace_path=None, git_status=False)` | versions of Python, ZHK (+ git commit), gdstk, shapely, GEOS, numpy, gmsh, FreeFem++, Palace |
 | `zeroheliumkit.physics.resonator_calc.CPW_params`, `CPW_conductorbacked` | analytic CPW parameters (impedance, effective permittivity, L and C per length) |
 | `zeroheliumkit.physics.constants` | physical constants |
 
@@ -1407,13 +1470,13 @@ The same functions are in `zeroheliumkit.design.layout`, `.frames` and `.checks`
 
 ## 7. Migrating from 0.6.1
 
-0.6.2 keeps old code working: old module paths and renamed arguments still work with a
-`FutureWarning`, and pickles saved by older versions load. They will be removed in the next
-release, so update when convenient.
+0.7.0 keeps old code working: old module paths and renamed arguments still work with a
+`FutureWarning`, and pickles saved by older versions load. The old names will be removed in
+0.8.0, so update when convenient.
 
 **Module paths** (class and function names are unchanged):
 
-| 0.6.1 | 0.6.2 |
+| 0.6.1 | 0.7.0 |
 |---|---|
 | `zeroheliumkit.src` | `zeroheliumkit.design` |
 | `zeroheliumkit.helpers` | `zeroheliumkit.physics` |
@@ -1432,7 +1495,7 @@ parts are now extras ([1](#1-installation)).
 **Run folders.** Pass `workdir=` (and `name=`) instead of `save={"dir": ..., "filename": ...}`:
 
 ```text
-# 0.6.1                                              # 0.6.2
+# 0.6.1                                              # 0.7.0
 GMSHmaker(..., save={"dir": "dump", "filename": "d"})   GMSHmaker(..., workdir="study/mesh", name="d")
 FFconfigurator(config_file="dump/d.yaml", ...)       FFconfigurator(config_file="study/mesh/d.yaml", workdir="study/run1", ...)
 await FreeFEM("dump/d.yaml").run(cores=4)            FreeFEM(ffc.output_file).run_sync(cores=4)    # or await .run()
@@ -1452,7 +1515,7 @@ paths, so results no longer depend on the notebook's working directory.
 - `PECSettings` needs exactly one of `indices` and `at`.
 - gmsh no longer reads `~/.gmshrc`.
 - Palace: dict configs with names replace the dataclasses and `PalaceRunner` (deprecated, removed
-  in 0.7). `PalaceRunner.run` now waits for Palace instead of opening a Terminal window.
+  in 0.8.0). `PalaceRunner.run` now waits for Palace instead of opening a Terminal window.
 - GDS: `export_gds(filename, exclude, ...)` takes the layers *not* to export; GDS layer numbers
   come from each layer's `gds_spec` ([3.1.6](#316-import-and-export)). Reading a GDS file:
   `Reader_GDS(file).extract_geometries(cell, registry)`. New: `write_gds` for reproducible files
@@ -1461,6 +1524,18 @@ paths, so results no longer depend on the notebook's working directory.
   config read `mesh.mesh.dim`). `mesh` still works, with a FutureWarning.
 - Mesh YAML: `savedir` is written only without `workdir` (the deprecated `./dump` and `save=`
   modes).
+- `design_fingerprint` now also covers the project files a builder imports, keyed
+  `root:<path>` ([3.6](#36-studies-designs-from-builder-functions)), so every fingerprint changes
+  once: a pipeline tool recomputes cached designs one time after upgrading.
+- `tool_versions()` also reports gdstk, shapely, GEOS and numpy. `zeroheliumkit_git` is read from
+  the `.git` files without running `git`, so it no longer ends in `-dirty`; pass
+  `git_status=True` for that.
+
+**New in 0.7.0:** builders given by file (`"designs/X/design.py:build"`), a project root `_root`,
+`design_fingerprint`, `design.gds` from the design step, `write_gds` with a strict layer map and
+an optional cell-name policy, and layouts and dies for tapeouts (`zeroheliumkit.sim.layout_backend`:
+place designs on a frame, check, write one GDS file per die, compare dies;
+[3.7](#37-layouts-dies-and-tapeouts)).
 
 ---
 

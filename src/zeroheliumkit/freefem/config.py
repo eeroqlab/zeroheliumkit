@@ -230,7 +230,7 @@ class FFconfigurator():
         if self.workdir is None:
             warnings.warn("FFconfigurator without workdir= rewrites the mesh config in place and the "
                           "FreeFEM run then writes into the mesh folder. Pass workdir= to keep the "
-                          "run in its own folder; the in-place mode will be removed in the next release.",
+                          "run in its own folder; the in-place mode will be removed in 0.8.0.",
                           FutureWarning, stacklevel=3)
             self.output_file = Path(self.config_file)
             # 'savedir' marks a config of the single-folder flow (see FreeFEM's overwrite)
