@@ -239,3 +239,66 @@ def test_nothing_is_imported_while_fingerprinting(tmp_path, monkeypatch):
     new = set(sys.modules) - before
     assert not [m for m in new if m.partition(".")[0] in PROJECT_MODULES or "zhk_builder" in m]
     assert sys.path == path_before
+
+
+# ---------------------------------------------------------------------- round 4, E4: root: and globs
+
+def data_project(root):
+    make_project(root)
+    for rel in ("components/data/a.csv", "components/data/b.csv", "components/data/deep/c.csv",
+                "designs/CQ-D007/table.csv"):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(rel + "\n")
+    (root / "components/data/folder.csv").mkdir()  # a folder matching the glob is left out
+    return root
+
+
+def test_root_and_glob_fingerprint_files(tmp_path):
+    root = data_project(tmp_path / "project")
+    globbed = {"fingerprint_files": ["root:components/data/*.csv", "*.csv"]}
+    keys = set(fingerprint_entries({"builder": BUILDER, "_root": str(root)} | globbed))
+    assert {"root:components/data/a.csv", "root:components/data/b.csv", "table.csv"} <= keys
+    assert not any("deep" in k or "folder" in k for k in keys)
+
+    deep = {"fingerprint_files": ["root:components/data/**/*.csv"]}
+    keys = set(fingerprint_entries({"builder": BUILDER, "_root": str(root)} | deep))
+    assert {"root:components/data/a.csv", "root:components/data/deep/c.csv"} <= keys
+
+    # a root: entry inside the builder's folder is keyed by the root, as written
+    keys = set(fingerprint_entries({"builder": BUILDER, "_root": str(root),
+                                    "fingerprint_files": ["root:designs/CQ-D007/table.csv"]}))
+    assert "root:designs/CQ-D007/table.csv" in keys and "table.csv" not in keys
+
+
+def test_glob_fingerprint_follows_edits_new_files_and_not_moves(tmp_path):
+    root = data_project(tmp_path / "project")
+    extra = {"fingerprint_files": ["root:components/data/**/*.csv"]}
+    first = fingerprint(root, **extra)
+
+    (root / "components/data/deep/c.csv").write_text("edited\n")
+    edited = fingerprint(root, **extra)
+    assert edited != first
+
+    (root / "components/data/new.csv").write_text("new\n")
+    added = fingerprint(root, **extra)
+    assert added != edited
+
+    moved = tmp_path / "elsewhere" / "project"
+    shutil.move(root, moved)
+    assert fingerprint(moved, **extra) == added
+
+
+def test_root_entry_without_root_is_relative_to_cwd(tmp_path, monkeypatch):
+    root = data_project(tmp_path / "project")
+    monkeypatch.chdir(root)
+    keys = fingerprint_entries({"builder": BUILDER,
+                                "fingerprint_files": ["root:components/data/*.csv"]})
+    assert "root:components/data/a.csv" in keys
+
+
+@pytest.mark.parametrize("entry", ["root:components/data/*.txt", "root:nowhere/**/*.csv",
+                                   "missing.csv", "root:components/data/missing.csv"])
+def test_fingerprint_entry_matching_nothing_raises(tmp_path, entry):
+    root = data_project(tmp_path / "project")
+    with pytest.raises(FileNotFoundError, match="fingerprint_files"):
+        fingerprint(root, fingerprint_files=[entry])

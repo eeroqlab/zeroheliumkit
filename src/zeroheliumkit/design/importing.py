@@ -2,6 +2,7 @@
 import gdstk
 import ezdxf
 import pickle
+import logging
 import xml.etree.ElementTree as ET
 
 from ezdxf.colors import BYLAYER
@@ -12,6 +13,8 @@ from .anchors import Layer, GDSRegistryBase
 from .functions import convert_cell_to_zhk, convert_zhk_to_cell
 from .errors import *
 from .utils import to_geometry_list
+
+logger = logging.getLogger(__name__)
 
 
 def sample_bezier(bezier, num_points=20):
@@ -58,7 +61,7 @@ class Exporter_GDS():
         Saves the gds file.
         """
         self.lib.write_gds(self.name + '.gds')
-        print("Geometries saved successfully.")
+        logger.info("Geometries saved: %s", self.name)
 
 
 class Reader_GDS():
@@ -136,7 +139,7 @@ class Exporter_DXF():
         Saves the DXF file.
         """
         self.dxf.saveas(self.name + ".dxf")
-        print("Geometries saved successfully.")
+        logger.info("Geometries saved: %s", self.name)
 
 
 class Reader_DXF():
@@ -247,12 +250,9 @@ class Exporter_Pickle():
             file_path: name and location of the file
         """
 
-        try:
-            with open(self.name, 'wb') as file:
-                pickle.dump(self.zhk_layers, file)
-            print("Geometries saved successfully.")
-        except Exception as e:
-            print(f"Error occurred while saving geometries: {e}")
+        with open(self.name, 'wb') as file:
+            pickle.dump(self.zhk_layers, file)
+        logger.info("Geometries saved: %s", self.name)
 
 
 class Reader_SVG():

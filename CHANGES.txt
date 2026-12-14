@@ -36,6 +36,27 @@ Changes
   index.rst; sim.rst's step list fixed (the docs build failed on it with currentmodule
   zeroheliumkit.sim); tapeout notebook: root=, a shared components package the fingerprint
   follows, cell-name rules, versions
+- quiet steps (round 4, E2): gmsh's progress bar shows only when stdout is a terminal, never
+  with build_mesh(..., quiet=True) or the gmsh_mesh stage's _quiet: true (it was forced on, so
+  escape codes went into log files); no print on the stage path: status lines ("Geometries
+  saved", "mesh is constructed/saved") go to the 'zeroheliumkit' logger (NullHandler on the
+  package logger); an unknown mesh field and a failed extrusion are warnings; GMSHmaker(progress=)
+  (None: terminal only). Behaviour changes: a failing pickle/GDS/DXF export now raises instead of
+  printing and going on; Ctrl-C during meshing raises KeyboardInterrupt instead of printing
+  "interrupted by user" and writing an incomplete mesh folder
+- mesh size controls (E3): gmsh.size_factor (Mesh.MeshSizeFactor, default 1), size_min
+  (Mesh.MeshSizeMin, 0) and size_max (Mesh.MeshSizeMax, 1e22) in the mesh config and
+  MeshSettings, checked (> 0, >= 0, max > min), recorded in device.yaml under mesh_settings,
+  reset between builds (MeshSizeMin/Max added to MANAGED_OPTIONS); the AutomaticMeshSizeField
+  pass now restores the configured factor
+- fingerprint_files (E4): entries starting with root: are relative to the project root (_root,
+  else the current directory) and keyed root:<path>; glob patterns (*, ?, ** for any depth) in
+  both kinds, expanded and sorted, folders left out; a pattern matching nothing raises
+  FileNotFoundError, as a missing file does
+- docs for round 4: docs.md 3.2 (size controls), 3.6 (root: and glob entries), 4.7 (_quiet for
+  gmsh_mesh), 5.4, 5.8 (quiet batch jobs, logging), API map, new in 0.7.0; sim.rst
+- known issue (TODO.md): FreeFEM capacitance from the surface flux is asymmetric (6-11%) and
+  biased low; a variational charge is tested and to be worked on separately
 - freefemer.py - .edp scripts use paths relative to the run folder (savedir), FreeFEM runs with
                  the run folder as its working directory: results no longer depend on the
                  notebook's cwd, and run folders can be moved

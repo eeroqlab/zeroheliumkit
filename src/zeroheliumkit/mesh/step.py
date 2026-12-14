@@ -26,6 +26,9 @@ Config layout (keys other than ``layer``/``lines`` are the settings' own field n
         Distance: [{lines: skeletone, base_z: 0, sampling: 100, SizeMin: 1, SizeMax: 8,
                     DistMin: 1, DistMax: 3}]   # lines: "skeletone" or a layer (its outlines)
       automatic_mesh_size_field: {enabled: false}
+      size_factor: 1                # optional: scales all sizes (gmsh Mesh.MeshSizeFactor)
+      size_min: 0                   # optional: smallest element (Mesh.MeshSizeMin)
+      size_max: 1.0e+22             # optional: largest element (Mesh.MeshSizeMax)
 
 Electrodes (``pecs``) are best chosen with ``at``: the label of an anchor inside the electrode's
 polygon (or a list of them for an electrode of several polygons). Anchors move with the design,
@@ -133,7 +136,7 @@ def settings_from_config(design, config: Mapping) -> dict:
 
 
 def build_mesh(design, config: Mapping, workdir: str | Path, name: str = "device",
-               overwrite: bool = False, save_design: bool = True) -> dict:
+               overwrite: bool = False, save_design: bool = True, quiet: bool = False) -> dict:
     """
     The mesh step: builds the geometry and mesh of ``design`` into ``workdir``.
 
@@ -148,6 +151,8 @@ def build_mesh(design, config: Mapping, workdir: str | Path, name: str = "device
         name (str): Base name of the files. Defaults to "device".
         overwrite (bool): Write over existing outputs. Defaults to False.
         save_design (bool): Keep the design in the mesh folder. Defaults to True.
+        quiet (bool): No progress bar. Without it the bar shows only on an interactive terminal
+            (``sys.stdout.isatty()``). Defaults to False.
 
     Returns:
         dict: The mesh summary (n_nodes, n_elements, min_size, max_size, min_quality,
@@ -161,7 +166,8 @@ def build_mesh(design, config: Mapping, workdir: str | Path, name: str = "device
     source = design
     design = load_design(design)
     settings = settings_from_config(None, config)  # GMSHmaker resolves the names with design=
-    maker = GMSHmaker(**settings, workdir=workdir, name=name, overwrite=overwrite, design=design)
+    maker = GMSHmaker(**settings, workdir=workdir, name=name, overwrite=overwrite, design=design,
+                      progress=False if quiet else None)
 
     config_file = workdir / f"{name}.yaml"
     record = yaml.safe_load(config_file.read_text())

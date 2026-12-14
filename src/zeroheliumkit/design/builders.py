@@ -28,7 +28,9 @@ The fingerprint (``design_fingerprint``) hashes, without importing or building a
   ``imported_files``), keyed ``root:<path relative to the root>``;
 - a pickle design's file;
 - ``fingerprint_files``: data files the builder reads, relative to the builder's (or pickle's)
-  folder, or absolute.
+  folder, or absolute; an entry starting with ``root:`` is relative to the project root (keyed
+  ``root:<path>``). Glob patterns (``*``, ``?``, ``**`` for any depth) are expanded and sorted;
+  folders are left out. An entry that matches no file is an error.
 
 Files in the builder's folder are keyed by their path relative to it, so a project gives the same
 fingerprint wherever it is.
@@ -36,6 +38,7 @@ fingerprint wherever it is.
 
 import ast
 import contextlib
+import glob
 import hashlib
 import importlib
 import importlib.util
@@ -333,6 +336,31 @@ def file_sha256(path: str | Path) -> str:
     return h.hexdigest()
 
 
+def expand_fingerprint_entry(entry: str, base: Path, root: Path) -> list[Path]:
+    """
+    The files of one ``fingerprint_files`` entry, as absolute paths: relative to ``base`` (the
+    builder's or pickle's folder), to ``root`` with a ``root:`` prefix, or absolute. Glob
+    patterns are expanded (``**``: any depth) and sorted, folders left out.
+
+    Raises:
+        FileNotFoundError: if the entry names no file or its pattern matches none.
+    """
+    in_root = entry.startswith(ROOT_KEY)
+    rel = entry[len(ROOT_KEY):] if in_root else entry
+    pattern = Path(rel).expanduser()
+    pattern = pattern if pattern.is_absolute() else (root if in_root else base) / pattern
+    pattern = os.path.abspath(pattern)
+    if glob.has_magic(pattern):
+        found = sorted(Path(p) for p in glob.glob(pattern, recursive=True) if os.path.isfile(p))
+        if not found:
+            raise FileNotFoundError(f"fingerprint_files: {entry!r} matches no file "
+                                    f"(pattern {pattern})")
+        return found
+    if not os.path.isfile(pattern):
+        raise FileNotFoundError(f"fingerprint_files: {entry!r} not found (looked at {pattern})")
+    return [Path(pattern)]
+
+
 def fingerprint_entries(config: Mapping) -> dict[str, str]:
     """``{file key: sha256}`` of every file ``design_fingerprint`` covers (see there), sorted."""
     everything = plain(config)
@@ -359,17 +387,17 @@ def fingerprint_entries(config: Mapping) -> dict[str, str]:
     extra = cfg.get("fingerprint_files") or []
     if isinstance(extra, (str, Path)):
         extra = [extra]
+    from_root: set[Path] = set()  # 'root:' entries are keyed by the root, not the builder folder
     for item in extra:
-        path = Path(item).expanduser()
-        path = Path(os.path.abspath(path if path.is_absolute() else base / path))
-        if not path.is_file():
-            raise FileNotFoundError(f"fingerprint_files: {item!r} not found (looked at {path})")
-        files.append(path)
+        files_of_item = expand_fingerprint_entry(str(item), base, root_path)
+        if str(item).startswith(ROOT_KEY):
+            from_root.update(files_of_item)
+        files += files_of_item
 
     entries = {}
     for path in files:
         path = Path(os.path.abspath(path))
-        key = relative_to(path, base)
+        key = None if path in from_root else relative_to(path, base)
         if key is None:
             in_root = relative_to(path, root_path)
             key = ROOT_KEY + in_root if in_root is not None else path.as_posix()

@@ -46,6 +46,27 @@ Deferred work. Each entry: what, why it was deferred, where to start.
 
 ## Solvers
 
+- [ ] **FreeFEM capacitance: flux charge is asymmetric and biased low** (found 2026-12-13, brief 4
+  item E1; to be worked on separately). `script_save_cmatrix` in `freefem/edp.py` takes each
+  electrode's charge as the jump of `dielectric * grad(u) . N` evaluated 1e-6 off every face of the
+  electrode surface. That reads the per-element gradient at the singular plate edges, on flat
+  elements; the error doesn't shrink when only a box around the trap is refined, so C_ab != C_ba
+  by 6-11% and the charges of one solve don't cancel (columns summing to zero is only u_gnd =
+  1 - u_trap, not charge conservation).
+  Tested fix (scratch scripts, not in the code): the variational charge
+  `Q_a(b) = int3d(dielectric * Grad(u_b)' * Grad(phi_a))`, with `phi_a[] = varf(on(a, w=1))(0, Vh,
+  tgv=1)` (1 on electrode a's nodes, 0 elsewhere). Symmetric for any number of electrodes,
+  rows sum to zero with insulating outer boundaries, diagonal = 2W (energy), converges from above.
+  On the brief's trap design it is ~20% above the flux values (P2: 149.8 -> 148.3 from 31k to
+  343k elements, flux 128-135); a 3-electrode cube test gave the same picture.
+  To decide: make it the default (`capacitance_method: variational | flux | both`, `Cflux_*`
+  keys), `asym_<a>_<b>` keys, migration note (values go up), a FreeFEM symmetry test, and P2 as
+  the recommended order. Start: `freefem/edp.py` `script_save_cmatrix`, `freefem/results.py`,
+  `freefem/step.py` `capacitance_keys`.
+  Related, found while testing: the mesher fails on a metal layer with two holes ("Curve loop is
+  not closed"), on a split plane ("Volume 3 does not exist"), and gives a zero-area electrode for
+  a separate gate volume (capacitances silently 0) - proposed as its own task.
+
 - [ ] **Palace parsers for Electrostatic and Probe** (deferred 2026-12-12; FreeFEM covers both
   for now). `read_palace` gives scalars for Eigenmode and Driven only; `load_table` reads any
   table. Electrostatic: `C_<terminal>_<terminal>` from `terminal-C.csv` named by the Terminal's

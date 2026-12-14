@@ -76,15 +76,17 @@ def gmsh_mesh(cfg, inputs, out) -> dict:
     """
     The mesh stage: meshes ``design.pickle`` of the upstream design stage (``inputs["design"]``)
     with the layer-name mesh config ``cfg`` (see zeroheliumkit.mesh.step); writes ``device.yaml``,
-    ``geo/`` and ``logs/``.
+    ``geo/`` and ``logs/``. Execution: ``_quiet`` (no progress bar; without it the bar shows only
+    on an interactive terminal).
 
     Returns:
         dict: The mesh summary (n_nodes, n_elements, min_size, max_size, min_quality, ...).
     """
     from .mesh.step import build_mesh
     design_dir = _upstream(inputs, "design")
-    return build_mesh(design_dir / "design.pickle", _settings(cfg), out, name="device",
-                      save_design=False)
+    c = _settings(cfg)
+    return build_mesh(design_dir / "design.pickle", c, out, name="device",
+                      save_design=False, quiet=bool(c.get("_quiet", False)))
 
 
 def freefem_solve(cfg, inputs, out) -> dict:

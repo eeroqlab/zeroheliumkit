@@ -32,7 +32,8 @@ root under ``_execution``: the same project in another place gives the same ``de
 apart from ``_execution``, the same fingerprint and the same ``design.gds``.
 
 Optional ``fingerprint_files``: more files whose content the design depends on (relative to the
-builder's or pickle's folder, or absolute), for ``design_fingerprint``. The project files a builder
+builder's or pickle's folder, absolute, or ``root:<path>`` relative to the project root; glob
+patterns such as ``root:components/data/**/*.csv`` are expanded), for ``design_fingerprint``. The project files a builder
 imports are found by themselves (see zeroheliumkit.design.builders).
 
 Cache note: a sweep tool that decides from the config whether a design is up to date cannot see

@@ -37,6 +37,8 @@ MANAGED_OPTIONS = (
     "Mesh.MeshSizeFactor",
     "Mesh.MeshSizeFromCurvature",
     "Mesh.MeshSizeFromPoints",
+    "Mesh.MeshSizeMax",
+    "Mesh.MeshSizeMin",
     "Mesh.MshFileVersion",
     "Mesh.SurfaceFaces",
     "Mesh.VolumeFaces",

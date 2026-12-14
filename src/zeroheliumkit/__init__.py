@@ -5,7 +5,12 @@
 #
 # --------------------------------------------------------------------------------------
 
+import logging as _logging
 from importlib import import_module as _import_module
+
+# status messages go to the 'zeroheliumkit' logger (silent unless the application configures
+# logging); warnings stay warnings
+_logging.getLogger(__name__).addHandler(_logging.NullHandler())
 from importlib.metadata import PackageNotFoundError as _PackageNotFoundError, version as _version
 
 try:

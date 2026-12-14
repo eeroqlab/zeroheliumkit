@@ -166,3 +166,44 @@ def test_old_section_name_mesh_still_works_with_a_warning():
     assert old["mesh"] == new["mesh"]
     with pytest.raises(ValueError, match="both 'gmsh' and its old name 'mesh'"):
         settings_from_config(make_device(), MESH_CONFIG | {"mesh": MESH_CONFIG["gmsh"]})
+
+
+# ---------------------------------------------------------------- global size controls
+
+def test_size_factor_min_max(tmp_path):
+    """gmsh.size_factor / size_min / size_max: recorded in device.yaml; 0.5 refines everywhere;
+    reruns are byte-identical and a later build without them is back to gmsh's defaults."""
+    from test_sim import GEOMETRY, make_gates
+    design = make_gates()
+    base = {"dim": 3, "fields": {"Box": [
+        {"Thickness": 4, "VIn": 0.8, "VOut": 3.0, "box": [-10, 10, -10, 10, -4, 6]}]}}
+
+    def run(folder, **sizes):
+        summary = build_mesh(design, GEOMETRY | {"gmsh": base | sizes}, tmp_path / folder,
+                             save_design=False)
+        record = yaml.safe_load((tmp_path / folder / "device.yaml").read_text())
+        return summary, record, (tmp_path / folder / "geo" / "device.msh").read_bytes()
+
+    default, record, msh_default = run("default")
+    assert record["mesh_settings"]["size_factor"] == 1.0 and record["mesh_settings"]["size_max"] == 1e22
+    fine, record, msh_fine = run("fine", size_factor=0.5)
+    assert record["mesh_settings"]["size_factor"] == 0.5
+    assert fine["n_elements"] > 3 * default["n_elements"]
+    assert run("fine_again", size_factor=0.5)[2] == msh_fine
+    assert run("default_again")[2] == msh_default  # nothing left over from the fine build
+
+    # the box covers the whole design with VIn 0.8: size_min 1 coarsens, size_max 0.6 refines
+    coarse, record, _ = run("coarse", size_min=1.0)
+    assert record["mesh_settings"]["size_min"] == 1.0
+    assert coarse["n_elements"] < default["n_elements"]
+    capped, record, _ = run("capped", size_max=0.6)
+    assert record["mesh_settings"]["size_max"] == 0.6
+    assert capped["n_elements"] > default["n_elements"]
+
+
+@pytest.mark.parametrize("sizes", [{"size_factor": 0}, {"size_min": -1},
+                                   {"size_min": 2, "size_max": 1}])
+def test_size_controls_are_checked(sizes):
+    from test_sim import GEOMETRY
+    with pytest.raises(ValueError, match="size_"):
+        settings_from_config(None, GEOMETRY | {"gmsh": {"dim": 3, **sizes}})

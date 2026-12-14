@@ -455,6 +455,9 @@ gmsh:                          # optional; without it only the geometry is built
     Distance: [{lines: skeletone, base_z: 0, sampling: 100, SizeMin: 1, SizeMax: 8,
                 DistMin: 1, DistMax: 3}]        # lines: skeletone, or a layer (its outlines)
   automatic_mesh_size_field: {enabled: false}  # experimental
+  size_factor: 1               # optional: scales every element size (0.5: half as large)
+  size_min: 0                  # optional: smallest element
+  size_max: 1.0e+22            # optional: largest element (default: no limit)
 _np: 4                         # keys starting with "_" are ignored
 ```
 
@@ -467,6 +470,11 @@ fields the smallest size wins:
 - **Distance:** `SizeMin` within `DistMin` of the lines, growing to `SizeMax` at `DistMax`;
   `sampling` points per line. `lines: skeletone` follows routed lines; a layer name follows the
   outlines of its polygons (gaps between electrodes, for example).
+
+Three global controls act on top of the fields: `size_factor` scales every size (gmsh's
+`Mesh.MeshSizeFactor`; `0.5` refines everywhere, fields included, which is the one knob a
+convergence study needs), and `size_min` / `size_max` bound the element size. They are recorded
+in `device.yaml` under `mesh_settings` and reset before every build.
 
 Check the result with `maker.summary`: `min_size`/`max_size` (element edges) and `min_quality`
 (1 is ideal, near 0 is a sliver; below about 0.01 the solvers may struggle).
@@ -709,11 +717,14 @@ builds or imports the design. It covers:
   submodule `a/c.py`; relative imports from the importing file's folder. Each file found is
   followed in turn (import cycles end). The standard library, installed packages and ZHK itself
   are left out;
-- `fingerprint_files`: data files the builder reads (relative to the builder's or pickle's
-  folder, or absolute).
+- `fingerprint_files`: data files the builder reads: relative to the builder's or pickle's
+  folder, absolute, or `root:<path>` relative to the project root (for data of shared
+  components). Glob patterns are expanded and sorted: `root:components/data/*.csv`,
+  `root:components/data/**/*.csv` (any depth). Folders are left out; an entry that matches no
+  file is an error.
 
 Files in the builder's folder are keyed by their path in it (`design.py`), imported project files
-by `root:<path in the root>` (`root:components/resonators.py`). `design.yaml` lists them all under
+and `root:` entries by `root:<path in the root>` (`root:components/resonators.py`). `design.yaml` lists them all under
 `source.fingerprint_files`, so you can see what counted. Not followed: imports with a computed
 name (`importlib.import_module(name)`, `__import__`), compiled extensions, and data files read by
 project code (list those in `fingerprint_files`).
@@ -1052,7 +1063,7 @@ The functions can also be called directly:
 | Stage | Inputs | Calls | Execution keys |
 |---|---|---|---|
 | `design` | none | `build_design` | |
-| `gmsh_mesh` | `design` | `build_mesh` on `design.pickle` | |
+| `gmsh_mesh` | `design` | `build_mesh` on `design.pickle` | `_quiet` |
 | `freefem_solve` | `mesh` | `solve_freefem` | `_np`, `_executable`, `_timeout`, `_retry` |
 | `freefem_results` | `freefem` | `read_freefem` | |
 | `palace_solve` | `mesh` | `solve_palace` | `_np`, `_nt`, `_launcher`, `_launcher_args`, `_executable`, `_timeout`, `_quiet` |
@@ -1161,7 +1172,8 @@ print(coarse["n_nodes"], refined["n_nodes"], refined["min_size"])
 ```
 
 To check convergence, solve with finer meshes (or `ff_polynomial: 2`) until the capacitances stop
-changing at the precision you need. `lines: skeletone` refines along routed lines instead.
+changing at the precision you need. `"size_factor": 0.5` in the `gmsh` section refines everything
+at once, which is the simplest sweep for that. `lines: skeletone` refines along routed lines instead.
 
 ### 5.5 Electrons on helium
 
@@ -1236,6 +1248,10 @@ python run_point.py --radius 2.5          # build_design, build_mesh, solve_free
 - Palace: `solve_palace(..., np=64, launcher="srun", launcher_args="--mpi=pmix")`.
 - In notebooks, `await FreeFEM(...).run()` shows progress; scripts use `run_sync()` or the step
   functions.
+- The steps print nothing in a batch job: gmsh's progress bar shows only on an interactive
+  terminal (and never with `_quiet: true` or `build_mesh(..., quiet=True)`), status messages go
+  to the `zeroheliumkit` logger (`logging.basicConfig(level=logging.INFO)` shows them), and
+  warnings stay warnings.
 - Several points can run at the same time in different folders; nothing is shared.
 
 ### 5.9 Check a Palace config without running
@@ -1380,14 +1396,14 @@ in `zeroheliumkit.design.anchors`.
 
 | Name | Does |
 |---|---|
-| `build_mesh(design, config, workdir, name="device", overwrite=False, save_design=True) -> dict` | the mesh step: a design (Structure, dict or `.pickle` path) and a config -> mesh folder; returns the mesh summary |
+| `build_mesh(design, config, workdir, name="device", overwrite=False, save_design=True, quiet=False) -> dict` | the mesh step: a design (Structure, dict or `.pickle` path) and a config -> mesh folder; returns the mesh summary |
 | `settings_from_config(design, config) -> dict` | the GMSHmaker keyword arguments for a config (names kept; checked against `design` if given) |
 | `GMSHmaker(extrude, surfaces=None, pecs=None, pmcs=None, mesh=None, workdir=None, name="device", overwrite=None, design=None, open_gmsh=False, debug_mode=False)` | builds the 3D geometry and mesh when created; `.summary`, `.physicalVolumes`, `.physicalSurfaces` |
 | `ExtrudeSettings(geometry, z_base=0, height=1, physical_name="DIELECTRIC", cut=None, forConstruction=False)` | a layer extruded into a volume; `cut` subtracts other volumes; `forConstruction` volumes only cut |
 | `PECSettings(geometry, indices=None, volume=None, z=None, linked_to=None, at=None)` | an electrode surface |
 | `SurfaceSettings(geometry, z)` | an extra surface (e.g. for Palace boundaries) |
 | `PMCSettings(volume, magnet_axis)` | perfect-magnetic-conductor boundaries of a volume |
-| `MeshSettings(dim=3, fields={...}, automatic_mesh_size_field=...)` | meshing: `fields` maps `"Box"`/`"Distance"` to lists of field settings |
+| `MeshSettings(dim=3, fields={...}, automatic_mesh_size_field=..., size_factor=1, size_min=0, size_max=1e22)` | meshing: `fields` maps `"Box"`/`"Distance"` to lists of field settings; the sizes scale and bound every element |
 | `BoxFieldMeshSettings(Thickness, VIn, VOut, box)` | element size `VIn` inside `box = [xmin, xmax, ymin, ymax, zmin, zmax]`, `VOut` outside, graded over `Thickness` |
 | `DistanceFieldMeshSettings(geometry, base_z, sampling, SizeMin, SizeMax, DistMin, DistMax)` | element size growing with distance from lines (`"skeletone"`, a layer name, or lines) |
 | `GMSHmaker2D(layout, electrode_config, mesh_config, filename, savedir)` | 2D mesh of the helium surface for `HeliumSurfaceFreeFEM` |
@@ -1535,7 +1551,9 @@ paths, so results no longer depend on the notebook's working directory.
 `design_fingerprint`, `design.gds` from the design step, `write_gds` with a strict layer map and
 an optional cell-name policy, and layouts and dies for tapeouts (`zeroheliumkit.sim.layout_backend`:
 place designs on a frame, check, write one GDS file per die, compare dies;
-[3.7](#37-layouts-dies-and-tapeouts)).
+[3.7](#37-layouts-dies-and-tapeouts)), `root:` and glob entries in `fingerprint_files`, the mesh
+size controls `size_factor` / `size_min` / `size_max`, and quiet steps (no progress bar off a
+terminal, status messages on the `zeroheliumkit` logger).
 
 ---
 

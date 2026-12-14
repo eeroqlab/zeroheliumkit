@@ -8,7 +8,7 @@
 '''
 
 import gmsh
-import sys, os, yaml, warnings, copy
+import sys, os, yaml, warnings, copy, logging
 import numpy as np
 
 from shapely import Polygon, MultiPolygon, LineString, MultiLineString, Point, get_coordinates, point_on_surface
@@ -23,6 +23,8 @@ from ..design.importing import Reader_Pickle
 from .session import start_gmsh_session, end_gmsh_session, write_geo_unrolled
 from .._workdir import check_overwrite, warn_cwd_fallback, relative_posix
 from ..provenance import tool_versions
+
+logger = logging.getLogger(__name__)
 from .._legacy import renamed_attribute
 
 EPS = 1e-6
@@ -366,9 +368,30 @@ class AutomaticMeshSizeFieldSettings:
 
 @dataclass
 class MeshSettings:
+    """
+    Mesh settings: dimension, size fields and global size controls.
+
+    Args:
+        size_factor (float): Scales every element size (gmsh ``Mesh.MeshSizeFactor``): 0.5 gives
+            elements half as large everywhere, fields included. Defaults to 1.
+        size_min (float): No element smaller than this (``Mesh.MeshSizeMin``). Defaults to 0.
+        size_max (float): No element larger than this (``Mesh.MeshSizeMax``). Defaults to 1e22
+            (gmsh's default: no limit).
+    """
     dim: int = 3
     fields: dict = field(default_factory=dict)
     automatic_mesh_size_field: AutomaticMeshSizeFieldSettings = field(default_factory=AutomaticMeshSizeFieldSettings)
+    size_factor: float = 1.0
+    size_min: float = 0.0
+    size_max: float = 1e22
+
+    def __post_init__(self):
+        if not self.size_factor > 0:
+            raise ValueError(f"size_factor must be > 0, got {self.size_factor}")
+        if not self.size_min >= 0:
+            raise ValueError(f"size_min must be >= 0, got {self.size_min}")
+        if not self.size_max > self.size_min:
+            raise ValueError(f"size_max ({self.size_max}) must be larger than size_min ({self.size_min})")
 
 
 @dataclass
@@ -532,7 +555,8 @@ class GMSHmaker():
                  workdir: str | Path=None,
                  name: str="device",
                  overwrite: bool=None,
-                 design=None):
+                 design=None,
+                 progress: bool=None):
         
         # work on copies: the build fills in tags and group ids, and the caller's settings must
         # not change (one deepcopy keeps links such as PECSettings.volume -> ExtrudeSettings)
@@ -544,6 +568,8 @@ class GMSHmaker():
         if self.pecs:
             check_electrodes(self.pecs)
         self.summary = {}
+        # the progress bar: only on an interactive terminal unless asked for (True) or off (False)
+        self.progress = sys.stdout.isatty() if progress is None else bool(progress)
 
         self.settings_initialize()
 
@@ -629,9 +655,6 @@ class GMSHmaker():
             if self.open_gmsh:
                 self.launch_gmsh_gui()
         
-        except Exception as e:
-            print(f'Error during gmsh mesh creation: {e}')
-            raise e
         finally:
             self.write_log()
             end_gmsh_session()
@@ -732,7 +755,7 @@ class GMSHmaker():
             elif dim == 3: 
                 volume = (3, tag)
             else:
-                print('could not create extruded Polygon')
+                warnings.warn("could not create extruded Polygon", stacklevel=2)
         
         return volume
 
@@ -1235,7 +1258,12 @@ class GMSHmaker():
         - Adds the AutomaticMeshSizeField if ``automatic_mesh_size_field.enabled`` (off by default).
         - If multiple fields are created, combines them with a "Min" field.
         - Sets the resulting field as the background mesh.
+        - Sets the global size controls first (size_factor, size_min, size_max), so the
+          AutomaticMeshSizeField pass restores the configured factor, not gmsh's default.
         """
+        gmsh.option.setNumber("Mesh.MeshSizeFactor", self.mesh.size_factor)
+        gmsh.option.setNumber("Mesh.MeshSizeMin", self.mesh.size_min)
+        gmsh.option.setNumber("Mesh.MeshSizeMax", self.mesh.size_max)
         field_ids = []
         for mesh_field_name, configs in self.mesh.fields.items():
             match mesh_field_name:
@@ -1244,7 +1272,8 @@ class GMSHmaker():
                 case "Distance":
                     field_ids.extend(self.make_distance_threshold_field_mesh(configs))
                 case _:
-                    print(f"Mesh field '{mesh_field_name}' is not recognized.")
+                    warnings.warn(f"Mesh field '{mesh_field_name}' is not recognized; it is ignored.",
+                                  stacklevel=2)
 
         if self.mesh.automatic_mesh_size_field and self.mesh.automatic_mesh_size_field.enabled:
             field_ids.append(self.make_automatic_mesh_size_field(dim=self.mesh.dim))
@@ -1273,7 +1302,7 @@ class GMSHmaker():
             KeyboardInterrupt: If the mesh generation is interrupted by the user.
         """
 
-        bar = alive_it([0], title='Gmsh generation ', length=3, spinner='elements', force_tty=True) 
+        bar = alive_it([0], title='Gmsh generation ', length=3, spinner='elements') if self.progress else [0]
         try:
             for _ in bar:
 
@@ -1284,7 +1313,7 @@ class GMSHmaker():
                     gmsh.option.setNumber("Mesh.Algorithm3D", 1)
                 gmsh.model.mesh.generate(dim)
 
-                print("mesh is constructed")
+                logger.info("mesh is constructed")
                 gmsh.model.mesh.setOrder(1)
                 self.summary.update(mesh_summary(dim))
                 gmsh.option.setNumber("Mesh.MshFileVersion", 2.2)
@@ -1292,9 +1321,10 @@ class GMSHmaker():
                 
                 path = self.save.with_suffix(".msh")
                 gmsh.write(str(path))
-                print("mesh saved")
+                logger.info("mesh saved: %s", path)
         except KeyboardInterrupt:
-            print('interrupted by user')
+            logger.warning("mesh generation interrupted by user")
+            raise
 
 
     def setup_options(self):

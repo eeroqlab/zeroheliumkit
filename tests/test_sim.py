@@ -335,3 +335,45 @@ def test_physical_volume_ids_follow_extrude_order(tmp_path):
     record = yaml.safe_load((tmp_path / "device.yaml").read_text())
     assert record["physicalVolumes"] == {"DIELECTRIC": 1, "METAL": 2, "VACUUM": 3}
     assert record["physicalSurfaces"] == {"gate": 4, "res": 5}
+
+
+# ---------------------------------------------------------------- quiet output
+
+@pytest.mark.freefem
+def test_stages_print_nothing_when_not_a_terminal(tmp_path, freefem_path):
+    """design -> gmsh_mesh -> freefem_solve in a fresh process with stdout and stderr piped (no
+    TTY): no progress bar, no status lines. Status messages go to the 'zeroheliumkit' logger."""
+    import subprocess
+    import sys
+    script = ("import sys; sys.path.insert(0, %r)\n"
+              "from pathlib import Path\n"
+              "from test_sim import run_chain\n"
+              "run_chain(Path(%r), 3.0, %r)\n") % (TESTS, str(tmp_path / "study"), freefem_path)
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join(p for p in sys.path if p))
+    done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True,
+                          cwd=tmp_path, env=env, timeout=600)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout == ""
+    assert done.stderr == ""
+    assert (tmp_path / "study" / "freefem" / "metadata.yaml").is_file()
+
+
+def test_mesh_progress_bar_only_on_a_terminal(tmp_path, monkeypatch):
+    """The bar follows sys.stdout.isatty(); quiet (``_quiet``) turns it off on a terminal too."""
+    import zeroheliumkit.mesh.builder as builder
+    shown = []
+    monkeypatch.setattr(builder, "alive_it", lambda items, **kw: shown.append(kw) or items)
+    design = make_gates()
+
+    class Tty:
+        def __init__(self, tty): self.tty = tty
+        def isatty(self): return self.tty
+        def write(self, s): return len(s)
+        def flush(self): pass
+
+    for tty, quiet, expected in [(False, False, 0), (True, True, 0), (True, False, 1)]:
+        monkeypatch.setattr(builder.sys, "stdout", Tty(tty))
+        shown.clear()
+        build_mesh(design, GEOMETRY | {"gmsh": {"dim": 2}}, tmp_path / f"m{tty}{quiet}",
+                   save_design=False, quiet=quiet)
+        assert len(shown) == expected, (tty, quiet)

@@ -37,9 +37,16 @@ fingerprint, ``design.gds`` and ``design.yaml`` (apart from ``_execution``).
 **The fingerprint.** ``design_fingerprint(cfg)`` is the design stage's cache key beyond its
 config: SHA-256 over the builder's folder (or module file), every project file the builder
 imports, directly or through other project files (read with ``ast``; nothing is imported or
-built), a pickle, and ``fingerprint_files`` (data files, relative to the builder's folder). The
+built), a pickle, and ``fingerprint_files`` (data files: relative to the builder's folder, or
+``root:<path>`` relative to the project root; glob patterns such as
+``root:components/data/**/*.csv`` are expanded, and an entry matching no file is an error). The
 standard library, installed packages and ZHK itself are left out; imports with computed names and
 data files read by project code are not seen, so list those in ``fingerprint_files``.
+
+**Output.** The stages print nothing when stdout is not a terminal: gmsh's progress bar shows
+only on an interactive terminal (never with ``_quiet: true``), status messages go to the
+``zeroheliumkit`` logger, and warnings stay warnings. The mesh config's ``gmsh`` section takes
+``size_factor`` (scales every element size), ``size_min`` and ``size_max``.
 
 **Versions.** ``tool_versions()`` gives Python, ZHK (and the git commit of an editable install,
 read from its ``.git`` files), gdstk, shapely, GEOS, numpy, gmsh, FreeFem++ and Palace;
