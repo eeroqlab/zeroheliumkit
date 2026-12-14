@@ -705,11 +705,18 @@ placed on it. ZHK builds and checks the geometry and writes one GDS file per die
 (IDs, process layer maps, manifests) belongs to the tool that manages the tapeout, which uses ZHK
 through `zeroheliumkit.sim.layout_backend`.
 
+The `tapeout` notebook ([docs/source/notebooks/tapeout.ipynb](source/notebooks/tapeout.ipynb))
+walks through everything below, step by step and with pictures. The project it uses is in
+[docs/source/notebooks/tapeout/](source/notebooks/tapeout/). This section builds the same die:
+
+![The example die: CQ-D007 placed twice (q1, q2), CQ-D009 once (tl), on a 5 mm frame](source/_static/tapeout_die.png)
+
 **The builder convention.** A design is a function `build(**params) -> Structure` that is
 *pure* (no files written, no globals, the same params give the same structure) and declares named
 anchors: at least `center`, plus its ports and pads. Layers have logical names (`top`, `via`);
-GDS numbers are given only when writing. Keep the design in a folder of its own, helpers next
-to it:
+GDS numbers are given only when writing. Keep each design in a folder of its own, with its
+helpers next to it. Two designs may both have a `helpers.py`; each design's builder imports its
+own.
 
 ```python file=designs/CQ-D007/helpers.py
 GAP = 20.0
@@ -731,32 +738,88 @@ def build(gap: float = GAP, pad: float = 200.0) -> Structure:
     return s
 ```
 
-**A die.** Build the frame and the designs, place each one with a namespace, compose, check and
-write:
+```python file=designs/CQ-D009/helpers.py
+WIDTH = 10.0
+```
+
+```python file=designs/CQ-D009/design.py
+from zeroheliumkit import Anchor, Layer, Rectangle, Structure
+from helpers import WIDTH
+
+
+def build(length: float = 800.0, width: float = WIDTH) -> Structure:
+    """A straight line with a port at its left end, facing outwards (µm)."""
+    s = Structure()
+    s.add(Layer("top", Rectangle(length, width, (0, 0))))
+    s.anchors.add([Anchor((0, 0), 0, "center"), Anchor((-length / 2, 0), 180, "port1")])
+    return s
+```
+
+A frame builder is a builder too. This project's frame wraps ZHK's generic `frame` (see
+*Frames* below) and puts the label on the metal layer:
+
+```python file=dies.py
+from zeroheliumkit.design.frames import frame
+
+
+def frame_std(size=(5000, 5000), lane=100, label="DIE"):
+    return frame(size, lane, label=label, layers={"label": "top"})
+```
+
+**A die.** Build the frame and the designs. Place each design with a namespace, which names the
+placement. Then compose the die, check the placement and the geometry, and write the GDS file
+and the picture above:
 
 ```python
 from shapely.geometry import Polygon
 from zeroheliumkit.sim import layout_backend as B
 
-frame = B.build("zeroheliumkit.design.frames:frame",
-                {"size": [5000, 5000], "lane": 100, "label": "CQ-T003-A"})
-qubit = "designs/CQ-D007/design.py:build"
-placed = [
-    B.place(B.build(qubit, {"gap": 30}), "center", (1200, 800), namespace="CQ-D007_wide_gap_q1"),
-    B.place(B.build(qubit, {"gap": 30}), "center", (1200, 2400), rot=90, mirror=True,
-            namespace="CQ-D007_wide_gap_q2"),
-]
-die = B.compose(frame, placed, top_cell="CQ-T003_A")
-print(B.anchors(die)["CQ-D007_wide_gap_q2/port1"])         # (1200.0, 2615.0)
+DESIGNS = {"CQ-D007": "designs/CQ-D007/design.py:build",
+           "CQ-D009": "designs/CQ-D009/design.py:build"}
+PLAN = {   # what a tapeout tool stores: placement name -> design, params, anchor, position
+    "CQ-D007_wide_gap_q1": {"design": "CQ-D007", "params": {"gap": 30}, "anchor": "center",
+                            "at": [1200, 800]},
+    "CQ-D007_wide_gap_q2": {"design": "CQ-D007", "params": {"gap": 30}, "anchor": "center",
+                            "at": [1200, 2400], "rot": 90, "mirror": True},
+    "CQ-D009_default_tl": {"design": "CQ-D009", "params": {}, "anchor": "port1",
+                           "at": [2500, 3500], "rot": 90},
+}
 
-rings = B.usable_area(frame)                              # inside the lanes, minus keep-outs
+frame = B.build("dies.py:frame_std", {"size": [5000, 5000], "lane": 100, "label": "CQ-T003-A"})
+placed = {name: B.place(B.build(DESIGNS[p["design"]], p["params"]), p["anchor"], p["at"],
+                        p.get("rot", 0), p.get("mirror", False), namespace=name)
+          for name, p in PLAN.items()}
+die = B.compose(frame, list(placed.values()), top_cell="CQ-T003_A")
+
+points = B.anchors(die)
+print(points["center"], points["CQ-D007_wide_gap_q2/port1"])   # (2500.0, 2500.0) (1200.0, 2615.0)
+
+# placement: every footprint (+20 µm) inside the usable area, no two overlapping
+rings = B.usable_area(frame)                  # inside the lanes, minus marker/label keep-outs
 usable = Polygon(rings[0], rings[1:])
-print(all(Polygon(B.footprint(p, margin=20)[0]).within(usable) for p in placed))
+shapes = [Polygon(B.footprint(p, margin=20)[0]) for p in placed.values()]
+print(all(s.within(usable) for s in shapes),
+      not any(a.intersects(b) for i, a in enumerate(shapes) for b in shapes[i + 1:]))   # True True
 
-LAYERS = {"top": (1, 0), "frame": (10, 0), "label": (63, 0)}
-print(B.check(die, LAYERS, {"min_feature": {"top": 0.5}, "min_spacing": {"top": 0.5}}))   # []
-B.write_gds(die, "CQ-T003_A.gds", LAYERS, top_cell="CQ-T003_A")
-B.preview(die, "CQ-T003_A.png", labels={"q1": (1200, 800), "q2": (1200, 2400)})
+# geometry: light checks, then the GDS file and the picture
+LAYER_MAP = {"top": (1, 0), "frame": (10, 0)}
+print(B.check(die, LAYER_MAP, {"min_feature": {"top": 0.5}, "min_spacing": {"top": 0.5}}))  # []
+B.write_gds(die, "CQ-T003_A.gds", LAYER_MAP, top_cell="CQ-T003_A")
+labels = {name.split("_")[-1]: points[f"{name}/center"] for name in PLAN}   # q1, q2, tl
+B.preview(die, "CQ-T003_A.png", labels=labels)
+```
+
+**Comparing two versions of a die.** `diff` compares two GDS files by geometry. It returns the
+XOR area per GDS layer in µm², and with a third argument draws the differences in red:
+
+```python
+wider = dict(PLAN["CQ-D007_wide_gap_q1"], params={"gap": 40})
+q1 = B.place(B.build(DESIGNS["CQ-D007"], wider["params"]), "center", wider["at"],
+             namespace="CQ-D007_wide_gap_q1")
+die_b = B.compose(frame, [q1, placed["CQ-D007_wide_gap_q2"], placed["CQ-D009_default_tl"]],
+                  top_cell="CQ-T003_A")
+B.write_gds(die_b, "CQ-T003_A_gap40.gds", LAYER_MAP, top_cell="CQ-T003_A")
+print(B.diff("CQ-T003_A.gds", "CQ-T003_A_gap40.gds", "diff.png"))   # {'1/0': 4000.0, '10/0': 0}
 ```
 
 - `place` mirrors about the x-axis through the anchor (if asked), rotates counter-clockwise about

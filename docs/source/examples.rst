@@ -2,7 +2,7 @@ Examples
 ============
 
 Explore ZeroHeliumKit's through several Jupyter notebook examples.
-Below are examples of how to create geometries, configure anchors, export into .gds, .dxf, and .pickle formats, run FreeFem++ and Palace calculations, and sweep a design parameter with the step functions.
+Below are examples of how to create geometries, configure anchors, export into .gds, .dxf, and .pickle formats, run FreeFem++ and Palace calculations, sweep a design parameter with the step functions, and build a tapeout die (designs placed on a frame, checked, written to GDS).
 
 .. toctree:: 
     :maxdepth: 2 
@@ -13,3 +13,4 @@ Below are examples of how to create geometries, configure anchors, export into .
     notebooks/gmshfem
     notebooks/palace
     notebooks/study
+    notebooks/tapeout
