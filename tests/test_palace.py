@@ -233,7 +233,7 @@ def test_deprecated_runner_runs_in_cwd(tmp_path, fake_palace, monkeypatch):
                                       DomainConfig, BoundaryConfig, SolverConfig, EigenConfig)
     monkeypatch.chdir(tmp_path)
     (tmp_path / "postpro").mkdir()
-    with pytest.warns(FutureWarning, match="removed in ZeroHeliumKit 0.7"):
+    with pytest.warns(FutureWarning, match="removed in ZeroHeliumKit 0.8.0"):
         config = PalaceConfig(Problem=ProblemConfig(Type="Eigenmode", Output="postpro/"),
                               Model=ModelConfig(Refinement={}), Domains=DomainConfig([], {}),
                               Boundaries=BoundaryConfig(PEC={"Attributes": [3]}),

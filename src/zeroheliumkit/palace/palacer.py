@@ -14,7 +14,7 @@ from pathlib import Path
 
 from .runner import run_palace
 
-DEPRECATION = ("{} is deprecated and will be removed in ZeroHeliumKit 0.7: write the Palace "
+DEPRECATION = ("{} is deprecated and will be removed in ZeroHeliumKit 0.8.0: write the Palace "
                "config as a dict or YAML file laid out like Palace's JSON config (start from "
                "palace_template()) and run it with solve_palace()")
 

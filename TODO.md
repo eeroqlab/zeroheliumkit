@@ -2,6 +2,30 @@
 
 Deferred work. Each entry: what, why it was deferred, where to start.
 
+## Open questions (to decide)
+
+- [ ] **E1: which capacitance method, and when.** The variational charge is tested (see Solvers).
+  To decide: default `variational` with `flux` kept as an option, or `both` by default for one
+  release; whether `asym_<a>_<b>` keys stay once the default is symmetric; P2 as the recommended
+  order; how simflow users learn that capacitances go up ~20% (migration note, report).
+- [ ] **ponytail audit (2026-12-14), not applied.** Remove dead code (`generate_random_anchors`,
+  `append_geometry`, `get_platform_path`, `PolygonConverterError`, `GeometryError`, the unused
+  `FreefemError` in `design/errors.py`, `custom_dict_factory`, `FixedFieldMeshSettings`); drop the
+  `alive_progress` dependency (a one-item spinner around one gmsh call; would also remove the
+  `progress`/`quiet` plumbing added in round 4); drop `psutil` (`os.cpu_count()` fallback in
+  `_steps.available_cores`); merge the two copy-pasted tables in
+  `FreeFEM.extract_and_save_convergence`. Also the round-4 review items: the `size_*` checks in
+  `MeshSettings.__post_init__`, the re-raising `KeyboardInterrupt` handler in `create_mesh`, the
+  unreachable "could not create extruded Polygon" branch.
+- [ ] **What goes in 0.8.0.** Announced: the deprecated Palace dataclasses and `PalaceRunner`
+  (`palace/palacer.py`), the pre-0.7.0 module paths (`_legacy.py`), the mesh config section
+  `mesh` (now `gmsh`), the cwd fallback without `workdir`, the in-place FreeFEM mode. Every
+  deprecation message says 0.8.0 (the Palace ones said 0.7 until 2026-12-16).
+- [ ] **Electrodes as connected conductors?** (2026-12-16) Holes are meshed as they are now, so
+  slicing a plane is no longer needed for the mesher. If designs still get sliced for another
+  reason, `at` could select every polygon of the layer touching the chosen one along an edge (one
+  anchor per conductor). Only if a design needs it.
+
 ## Mesh
 
 - [ ] **Surfaces and PMCs by anchor too.** Electrodes (`PECSettings`) can be chosen with `at=`
@@ -63,8 +87,8 @@ Deferred work. Each entry: what, why it was deferred, where to start.
   keys), `asym_<a>_<b>` keys, migration note (values go up), a FreeFEM symmetry test, and P2 as
   the recommended order. Start: `freefem/edp.py` `script_save_cmatrix`, `freefem/results.py`,
   `freefem/step.py` `capacitance_keys`.
-  Related, found while testing and fixed (2026-12-16): polygons with holes, the split plane, and
-  electrodes on volumes not named METAL.
+  The E1 table in `dev/zhk-integration-report-round4.md` comes from scratch scripts; redo it
+  with the implemented method when this lands.
 
 - [ ] **Palace parsers for Electrostatic and Probe** (deferred 2026-12-12; FreeFEM covers both
   for now). `read_palace` gives scalars for Eigenmode and Driven only; `load_table` reads any
@@ -80,7 +104,8 @@ Deferred work. Each entry: what, why it was deferred, where to start.
 - [ ] **Palace field plots** — slices of `postpro/paraview/*.pvd` (E-field at the helium
   surface) need pyvista; an optional extra, later.
 
-- [ ] **Remove the deprecated Palace dataclasses and `PalaceRunner`** in 0.7.
+- [ ] **Remove the deprecated Palace dataclasses and `PalaceRunner`** in 0.8.0 (see Open
+  questions).
 
 - [ ] **MPI FreeFEM (`ff-mpirun`) launcher** — maybe in a distant future, for large meshes.
   ZHK runs one serial FreeFem++ per electrode now, so no launcher option exists.
@@ -92,18 +117,25 @@ Deferred work. Each entry: what, why it was deferred, where to start.
   are symlinks, which ZHK's relative paths do not resolve. Recheck when simflow changes.
   Also note `freefem_relpath` resolves symlinks.
 
-- [ ] **simflow cache keys don't see code or file changes** (2026-12-12): a stage key is its name,
-  `version`, hashed config and upstream keys. A changed design builder or a rewritten pickle keeps
-  the old results unless `version` is bumped. ZHK records `builder_sha256` / `pickle_sha256` in
-  `design.yaml` so stale results can be found. Fix belongs in simflow: hash the builder's module
-  (or declared code files) and input files into the key.
+- [x] **simflow cache keys don't see code or file changes** (2026-12-12; done in round 3): ZHK's
+  `design_fingerprint` (builder folder, followed imports, pickle, `fingerprint_files` with
+  `root:` and globs since round 4) goes into simflow's stage key (`stage_key(..., fingerprint)`).
 
 ## Docs
 
-- [ ] **Update the Sphinx docs** (to discuss, 2026-12-12). `docs/docs.md` is the hand-written
-  guide (install, quick start, tutorial, cookbook, concepts, API map); the Sphinx pages in
-  `docs/source/` are still mostly autosummary lists with a 3-line `user_manual.rst`. Options:
-  include `docs.md` in Sphinx with `myst-parser` (or split it into pages), add the step
-  functions and `zeroheliumkit.sim` to the API pages, drop the stale `docs/source/functions/` and
-  `reference/` stubs of the old `zeroheliumkit.fem` modules, and decide whether the notebooks stay
+- [ ] **Update the Sphinx docs** (to discuss, 2026-12-12; partly done). Done: `sim.rst` (steps,
+  `_root`, fingerprint, output, the layout backend), `layout.rst`, `palace.rst`; the old
+  `zeroheliumkit.fem` stubs are gone; the docs build without new warnings. Still open:
+  `user_manual.rst` is 3 lines while `docs/docs.md` holds the guide (include it with
+  `myst-parser`, or split it into pages), and whether the notebooks stay
   `nbsphinx_execute = 'never'`.
+
+## Done recently (for reference)
+
+- 2026-12-16: the mesher meshes polygons with holes as they are (one counter-clockwise loop per
+  ring); physical groups follow gmsh's fragment map (split planes, empty VACUUM); an electrode
+  with `volume:` uses that volume whatever its physical name, and one with no surfaces raises.
+- 2026-12-13 (round 4): quiet steps (progress bar only on a TTY, `zeroheliumkit` logger);
+  `gmsh.size_factor` / `size_min` / `size_max`; `root:` and glob entries in `fingerprint_files`.
+- Round 3 (0.7.0): project root `_root`, the fingerprint follows imports, GDS cell-name policy,
+  `versions()` without running git.

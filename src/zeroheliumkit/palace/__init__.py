@@ -8,7 +8,7 @@ Palace's schema, run in a run folder, results read back.
     >>> solve_palace("study/mesh", cfg, workdir="study/eigen")
     {'n_modes': 4, 'f_1': 6.41, 'Q_1': 1.2e6, ...}
 
-The dataclass configs and PalaceRunner are deprecated and will be removed in 0.7.
+The dataclass configs and PalaceRunner are deprecated and will be removed in 0.8.0.
 """
 
 from .runner import PalaceError, detect_palace, run_palace, default_np

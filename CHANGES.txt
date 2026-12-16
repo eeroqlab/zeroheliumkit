@@ -68,6 +68,7 @@ Changes
   its physical_name; only METAL volumes were searched, so an electrode on e.g. a GATE volume got
   no surfaces and all its capacitances were exactly 0 without an error. An electrode that ends up
   with no surfaces now raises ValueError naming it and its volume (or z)
+- the Palace deprecation messages (dataclass configs, PalaceRunner) say 0.8.0, like the others; they said 0.7
 - known issue (TODO.md): FreeFEM capacitance from the surface flux is asymmetric (6-11%) and
   biased low; a variational charge is tested and to be worked on separately
 - freefemer.py - .edp scripts use paths relative to the run folder (savedir), FreeFEM runs with
