@@ -636,7 +636,7 @@ class GMSHmaker():
         
         try:
             vols = self.create_gmsh_objects()
-            self.fragmentation(vols)
+            vols = self.fragmentation(vols)
             self.physicalVolumes = self.create_PhysicalVolumes(vols)
             if self.pecs:
                 self.physicalSurfaces = self.create_PhysicalSurfaces()
@@ -709,7 +709,9 @@ class GMSHmaker():
 
     def build_gmsh_surface(self, base_polygon: Polygon, base_z: float) -> int:
         """
-        Creates a Gmsh surface based on the given base_polygon and z-coordinate.
+        Creates a Gmsh surface based on the given base_polygon and z-coordinate: one curve loop
+        for the outline and one for each hole, so polygons with any number of holes need no
+        slicing.
 
         Args:
             base_polygon (Polygon): Shapely polygon defining the shape of the surface.
@@ -718,18 +720,14 @@ class GMSHmaker():
         Returns:
             int: The ID of the created Gmsh surface.
         """
-        coords = get_coordinates(base_polygon)
-
-        # creating gmsh Points
-        points =  self.build_gmsh_points([(x, y, base_z) for x, y in coords[:-1]])
-
-        # creating gmsh Lines
-        lines =  self.build_gmsh_lines(points, closed=True)
-
-        curvedLoop = gmsh.model.occ.addCurveLoop(lines)
-        surface = gmsh.model.occ.addPlaneSurface([curvedLoop])
-
-        return surface
+        loops = []
+        for ring in [base_polygon.exterior, *base_polygon.interiors]:
+            # OCC takes the holes as holes only if every ring runs the same way (shapely's own
+            # convention, holes opposite to the outline, makes OCC add them to the face)
+            coords = ring.coords[:-1] if ring.is_ccw else ring.coords[:0:-1]
+            points = self.build_gmsh_points([(x, y, base_z) for x, y in coords])
+            loops.append(gmsh.model.occ.addCurveLoop(self.build_gmsh_lines(points, closed=True)))
+        return gmsh.model.occ.addPlaneSurface(loops)
 
 
     def build_gmsh_volume(self, base_polygon: Polygon, base_z: float, height: float):
@@ -930,31 +928,34 @@ class GMSHmaker():
         return vol_registry
 
 
-    def fragmentation(self, volume_registry: dict) -> list:
+    def fragmentation(self, volume_registry: dict) -> dict:
         """
         Gluing all Volumes together. Handles correctly the shared surfaces between Volumes.
+
+        The fragment may renumber or split entities, so the registry (and the extra surfaces'
+        ``index``) are rewritten with the tags gmsh reports for each input entity.
 
         Args:
             volume_registry (dict): dict with gmsh layer and corresponding volumes.
 
         Returns:
-            list: list of reconfigured Volumes
+            dict: the registry with the volume tags after fragmentation.
         """
-        volumes = flatten(list(volume_registry.values()))
-        item_base = [(3, volumes[0])]
-        item_rest = []
-        for volume_tag in volumes[1:]:
-            item_rest.append((3, volume_tag))
-        if self.surfaces:
-            indicies = []
-            for config in self.surfaces.values():
-                indicies.append(config.index)
-            for surface_tag in flatten(indicies):
-                item_rest.append((2, surface_tag))
+        inputs = [(name, (3, tag)) for name, tags in volume_registry.items() for tag in tags]
+        for config in (self.surfaces or {}).values():
+            inputs += [(config, (2, tag)) for tag in config.index]
 
-        new_volumes = gmsh.model.occ.fragment(item_base, item_rest)
+        dimtags = [dimtag for _, dimtag in inputs]
+        _, children = gmsh.model.occ.fragment(dimtags[:1], dimtags[1:])
         gmsh.model.occ.synchronize()
-        return new_volumes
+
+        registry = {name: [] for name in volume_registry}
+        for config in (self.surfaces or {}).values():
+            config.index = []
+        for (owner, (dim, _)), parts in zip(inputs, children):
+            target = registry[owner] if dim == 3 else owner.index
+            target += [tag for d, tag in parts if d == dim and tag not in target]
+        return registry
 
 
     def create_PhysicalVolumes(self, volumes: dict) -> dict:

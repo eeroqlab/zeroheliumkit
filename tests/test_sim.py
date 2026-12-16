@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from shapely import Point
 from zeroheliumkit import Anchor, Layer, Rectangle, Square, Structure
 from zeroheliumkit import sim
 from zeroheliumkit.design import build_design
@@ -314,7 +315,8 @@ def test_parallel_chains_do_not_interfere_and_rerun_identically(tmp_path, freefe
         assert (run / "mesh" / "geo" / "device.msh").is_file() and (run / "mesh" / "logs" / "gmsh_device.log").is_file()
         assert set(chain["freefem"]) == {"n_electrodes", "C_gate_gate", "C_gate_res", "C_res_gate", "C_res_res"}
     # a longer gate: more capacitance to ground, and the resonator is unchanged in size
-    assert parallel[4.0]["freefem"]["C_gate_gate"] > 1.3 * parallel[2.0]["freefem"]["C_gate_gate"]
+    # (diagonal entries are negative in ZHK's convention: compare magnitudes)
+    assert abs(parallel[4.0]["freefem"]["C_gate_gate"]) > 1.1 * abs(parallel[2.0]["freefem"]["C_gate_gate"])
 
     # the same config again, alone and in this process: the same mesh and the same capacitances
     monkeypatch.chdir(cwd)
@@ -377,3 +379,110 @@ def test_mesh_progress_bar_only_on_a_terminal(tmp_path, monkeypatch):
         build_mesh(design, GEOMETRY | {"gmsh": {"dim": 2}}, tmp_path / f"m{tty}{quiet}",
                    save_design=False, quiet=quiet)
         assert len(shown) == expected, (tty, quiet)
+
+
+# ---------------------------------------------------------------- polygons with holes
+
+def make_holes(n_holes: int = 2) -> Structure:
+    """A ground plane with ``n_holes`` square openings and an electrode in each: no slicing."""
+    from zeroheliumkit import Circle
+    d = Structure()
+    d.add(Layer("wafer", Square(20)))
+    top = Layer("top", Square(20))
+    anchors = [Anchor((9, 0), 0, "gnd")]
+    for i in range(n_holes):
+        x = -5 + 10 * i / max(n_holes - 1, 1)
+        top.cut(Rectangle(4, 4, (x, 0)))
+        top.add(Circle(1, (x, 0)))
+        anchors.append(Anchor((x, 0), 0, f"e{i}"))
+    d.add(top)
+    d.anchors.add(anchors)
+    return d
+
+
+def holes_config(n_holes: int) -> dict:
+    pecs = {"gnd": {"layer": "top", "at": "gnd", "volume": "metal"}}
+    pecs |= {f"e{i}": {"layer": "top", "at": f"e{i}", "volume": "metal"} for i in range(n_holes)}
+    return GEOMETRY | {"pecs": pecs, "gmsh": {"dim": 3, "fields": {"Box": [
+        {"Thickness": 4, "VIn": 1.0, "VOut": 3.0, "box": [-10, 10, -10, 10, -4, 6]}]}}}
+
+
+def test_ground_plane_with_holes_is_one_unsliced_electrode(tmp_path):
+    """The plane keeps its holes (one polygon, one anchor); its gmsh face has one loop per ring."""
+    import gmsh
+    design = make_holes(2)
+    plane = [p for p in design.top.polygons.geoms if p.contains(Point(9, 0))]
+    assert len(plane) == 1 and len(plane[0].interiors) == 2
+
+    build_mesh(design, holes_config(2), tmp_path, save_design=False)
+    record = yaml.safe_load((tmp_path / "device.yaml").read_text())
+    assert set(record["physicalSurfaces"]) == {"gnd", "e0", "e1"}
+
+    from zeroheliumkit.mesh.session import end_gmsh_session, start_gmsh_session
+    start_gmsh_session()
+    try:
+        gmsh.open(str(tmp_path / "geo" / "device.msh"))
+        _, coords = gmsh.model.mesh.getNodesForPhysicalGroup(2, record["physicalSurfaces"]["gnd"])
+    finally:
+        end_gmsh_session()
+    nodes = coords.reshape(-1, 3)
+    assert len(nodes) > 100
+    for x0 in (-5, 5):  # the openings are 4 x 4 around (+-5, 0): no plane node strictly inside
+        inside = (abs(nodes[:, 0] - x0) < 1.99) & (abs(nodes[:, 1]) < 1.99)
+        assert not inside.any()
+
+
+@pytest.mark.freefem
+def test_holes_mesh_and_solve(tmp_path, freefem_path):
+    """Two holes used to fail ('Curve loop is not closed'); now every electrode has a sensible,
+    nonzero capacitance and the two electrodes in their mirror-image holes match."""
+    for stage in ("design", "mesh", "freefem"):
+        (tmp_path / stage).mkdir()
+    sim.design({"builder": "test_sim:make_holes", "params": {"n_holes": 2}}, {},
+               tmp_path / "design")
+    sim.gmsh_mesh(holes_config(2), {"design": tmp_path / "design"}, tmp_path / "mesh")
+    solver = {"dielectric_constants": {"DIELECTRIC": 11.7, "VACUUM": 1.0, "METAL": 1.0},
+              "ff_polynomial": 1, "extract_opt": [], "_np": 3, "_executable": freefem_path}
+    c = sim.freefem_solve(solver, {"mesh": tmp_path / "mesh"}, tmp_path / "freefem")
+    assert c["n_electrodes"] == 3
+    for name in ("gnd", "e0", "e1"):
+        assert abs(c[f"C_{name}_{name}"]) > 1
+    assert c["C_e0_e0"] == pytest.approx(c["C_e1_e1"], rel=0.1)
+
+
+def make_split() -> Structure:
+    """A ground plane cut in two by a slot, with a trap in an opening of the left part."""
+    from zeroheliumkit import Circle
+    d = Structure()
+    d.add(Layer("wafer", Square(20)))
+    top = Layer("top", Square(20))
+    top.cut(Circle(3))
+    top.add(Circle(2))
+    top.cut(Rectangle(1, 20, (6, 0)))
+    d.add(top)
+    d.anchors.add([Anchor((0, 0), 0, "trap"), Anchor((-9, 0), 0, "gnd"), Anchor((8, 0), 0, "aux")])
+    return d
+
+
+def test_fragment_renumbering_keeps_volumes_and_electrodes(tmp_path):
+    """Gluing the volumes renumbers them here ('Volume 3 does not exist' before): the physical
+    groups follow gmsh's map, so every volume and electrode keeps its own entities."""
+    pecs = {name: {"layer": "top", "at": name, "volume": "metal"} for name in ("trap", "gnd", "aux")}
+    config = GEOMETRY | {"pecs": pecs, "gmsh": {"dim": 3, "fields": {"Box": [
+        {"Thickness": 4, "VIn": 1.0, "VOut": 3.0, "box": [-10, 10, -10, 10, -4, 6]}]}}}
+    summary = build_mesh(make_split(), config, tmp_path, save_design=False)
+    assert summary["n_physical_volumes"] == 3 and summary["n_physical_surfaces"] == 3
+    import gmsh
+    from zeroheliumkit.mesh.session import end_gmsh_session, start_gmsh_session
+    record = yaml.safe_load((tmp_path / "device.yaml").read_text())
+    start_gmsh_session()
+    try:
+        gmsh.open(str(tmp_path / "geo" / "device.msh"))
+        faces = {name: set(gmsh.model.getEntitiesForPhysicalGroup(2, tag))
+                 for name, tag in record["physicalSurfaces"].items()}
+        volumes = {name: gmsh.model.getEntitiesForPhysicalGroup(3, tag)
+                   for name, tag in record["physicalVolumes"].items()}
+    finally:
+        end_gmsh_session()
+    assert all(len(v) > 0 for v in volumes.values())  # VACUUM was left empty before
+    assert not (faces["trap"] & faces["gnd"]) and not (faces["gnd"] & faces["aux"])

@@ -37,6 +37,14 @@ Deferred work. Each entry: what, why it was deferred, where to start.
 - [ ] **Mesh `.msh` format / gmsh options** — no change planned; revisit with the gmsh upgrade.
   GMSHmaker writes ASCII MSH 2.2, which Palace 0.14 reads (tested in `tests/test_palace.py`).
 
+- [ ] **Electrode on a separate volume gets no surfaces** (found 2026-12-16). A gate layer
+  extruded on its own (`gatev`: z_base 3, height 0.5, `GATE`), with the vacuum cut by it and a
+  pec `{layer: gate, at: ..., volume: gatev}`, meshes, but the electrode's physical surface has
+  zero area in FreeFEM, so all its capacitances are exactly 0 with no error. `create_PhysicalSurfaces`
+  looks only at the volumes of the physical group `METAL` (`self.physicalVolumes.get("METAL")`),
+  so a pec on a volume with another physical_name finds nothing. Fix: use the pec's own volume
+  tags; raise when a pec ends with no surfaces. Start: `mesh/builder.py` `create_PhysicalSurfaces`.
+
 ## Design
 
 - [ ] **`Skeletone.add` fails on a zero-length segment** (found 2026-12-12): `append_line` takes
@@ -63,9 +71,9 @@ Deferred work. Each entry: what, why it was deferred, where to start.
   keys), `asym_<a>_<b>` keys, migration note (values go up), a FreeFEM symmetry test, and P2 as
   the recommended order. Start: `freefem/edp.py` `script_save_cmatrix`, `freefem/results.py`,
   `freefem/step.py` `capacitance_keys`.
-  Related, found while testing: the mesher fails on a metal layer with two holes ("Curve loop is
-  not closed"), on a split plane ("Volume 3 does not exist"), and gives a zero-area electrode for
-  a separate gate volume (capacitances silently 0) - proposed as its own task.
+  Related, found while testing: holes and the split plane are fixed (2026-12-16); still open: a
+  separate gate volume (extruded at z_base 3 above the plane, vacuum cut by it) gets a zero-area
+  electrode, so its capacitances are silently 0 (see the Mesh section).
 
 - [ ] **Palace parsers for Electrostatic and Probe** (deferred 2026-12-12; FreeFEM covers both
   for now). `read_palace` gives scalars for Eigenmode and Driven only; `load_table` reads any

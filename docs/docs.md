@@ -1034,6 +1034,9 @@ two electrodes in the same polygon (for example two gates that touch after a des
 an error naming both; polygons of the layer that belong to no electrode give a warning with their
 location.
 
+Polygons may have holes: a ground plane with openings for the electrodes stays one polygon, chosen
+by one anchor, and needs no slicing (`Layer.slice`, `remove_holes`) before meshing.
+
 FreeFEM needs a dielectric constant for every physical volume name, including `METAL`. Palace
 configs may use the names directly in `Attributes`; `palace_groups(mesh)` lists them.
 

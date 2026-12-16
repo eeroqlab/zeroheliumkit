@@ -55,6 +55,15 @@ Changes
   FileNotFoundError, as a missing file does
 - docs for round 4: docs.md 3.2 (size controls), 3.6 (root: and glob entries), 4.7 (_quiet for
   gmsh_mesh), 5.4, 5.8 (quiet batch jobs, logging), API map, new in 0.7.0; sim.rst
+- mesher: polygons with holes are meshed as they are (one gmsh curve loop for the outline and one
+  per hole, all run counter-clockwise, which OCC needs to cut the holes), so a ground plane with
+  any number of openings stays one polygon and one electrode, without slicing; a polygon with
+  one hole used to mesh only through a slit (one loop through both rings, poor elements along
+  it) and two or more holes failed ("Curve loop is not closed"). One-hole meshes change: on the
+  trap design the minimum element quality goes from 0.015 to 0.064 and C_trap_gnd moves 1-2%
+- mesher: the volume and extra-surface tags follow gmsh's fragment map (fragmentation returns
+  the rewritten registry), so physical groups are right when gluing renumbers or splits volumes;
+  a ground plane split in two failed ("Volume 3 does not exist") and VACUUM could end up empty
 - known issue (TODO.md): FreeFEM capacitance from the surface flux is asymmetric (6-11%) and
   biased low; a variational charge is tested and to be worked on separately
 - freefemer.py - .edp scripts use paths relative to the run folder (savedir), FreeFEM runs with
