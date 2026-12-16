@@ -1,6 +1,313 @@
 Changes
 =======
 
+0.7.0
+----------------
+- version 0.7.0 (was the unreleased 0.6.2: round 2 added public API); deprecated names and modes
+  (mesh config section 'mesh', the cwd fallback without workdir, the in-place FreeFEM mode,
+  pre-0.7.0 module paths, Palace dataclass configs) now say they go in 0.8.0
+- project root (round 3, C2): the design config key _root and layout_backend.build(root=) resolve
+  relative builder files and pickle paths against the root (else the current directory, as
+  before); fingerprint_files stay relative to the builder's (or pickle's) folder; the root is on
+  sys.path while a builder loads, added only if missing and removed only if added (a caller's
+  sys.path entry is no longer removed when the builder's folder was already on it); with _root,
+  design.yaml records source paths relative to it and the absolute paths and root under
+  _execution
+- design_fingerprint follows imports (C3): the project files a builder imports, directly or
+  through other project files, found with ast without importing (any import statement, inside
+  functions too; builder's folder then root; parent __init__.py; from a import c submodules;
+  relative imports; cycles end); stdlib, installed packages, ZHK and site-packages/dist-packages
+  folders below a search folder are left out; keyed root:<path>; module builders too. Every
+  existing fingerprint changes once
+- builder loading and the fingerprint moved to zeroheliumkit.design.builders (still importable
+  from design.step)
+- GDS cell-name policy (C4): write_gds(..., cell_names={"charset": ..., "max_len": ...}) checks
+  every cell name before writing and lists every offender in one ValueError, never renames;
+  layout_backend.cell_names(layout, top_cell, *, flatten=False): the names write_gds writes, in
+  write order
+- versions (C5): tool_versions() also gives gdstk, shapely, geos, numpy; zeroheliumkit_git is read
+  from the .git files (HEAD, refs, packed-refs, worktrees) without running git, so it has no
+  -dirty suffix unless tool_versions(git_status=True); layout_backend.versions(): the library
+  versions without running any program; design.yaml versions gain numpy
+- docs for round 3: docs.md 3.6 (project root, import following, keys, limits), 3.7 (cell-name
+  rules, versions()), reference tables, migration notes (0.8.0 removals, one-time fingerprint
+  change, -dirty only with git_status=True, new in 0.7.0); Sphinx: new page layout.rst (GDS,
+  layouts, frames, checks), sim.rst (_root, fingerprint, versions, the layout backend),
+  index.rst; sim.rst's step list fixed (the docs build failed on it with currentmodule
+  zeroheliumkit.sim); tapeout notebook: root=, a shared components package the fingerprint
+  follows, cell-name rules, versions
+- quiet steps (round 4, E2): gmsh's progress bar shows only when stdout is a terminal, never
+  with build_mesh(..., quiet=True) or the gmsh_mesh stage's _quiet: true (it was forced on, so
+  escape codes went into log files); no print on the stage path: status lines ("Geometries
+  saved", "mesh is constructed/saved") go to the 'zeroheliumkit' logger (NullHandler on the
+  package logger); an unknown mesh field and a failed extrusion are warnings; GMSHmaker(progress=)
+  (None: terminal only). Behaviour changes: a failing pickle/GDS/DXF export now raises instead of
+  printing and going on; Ctrl-C during meshing raises KeyboardInterrupt instead of printing
+  "interrupted by user" and writing an incomplete mesh folder
+- mesh size controls (E3): gmsh.size_factor (Mesh.MeshSizeFactor, default 1), size_min
+  (Mesh.MeshSizeMin, 0) and size_max (Mesh.MeshSizeMax, 1e22) in the mesh config and
+  MeshSettings, checked (> 0, >= 0, max > min), recorded in device.yaml under mesh_settings,
+  reset between builds (MeshSizeMin/Max added to MANAGED_OPTIONS); the AutomaticMeshSizeField
+  pass now restores the configured factor
+- fingerprint_files (E4): entries starting with root: are relative to the project root (_root,
+  else the current directory) and keyed root:<path>; glob patterns (*, ?, ** for any depth) in
+  both kinds, expanded and sorted, folders left out; a pattern matching nothing raises
+  FileNotFoundError, as a missing file does
+- docs for round 4: docs.md 3.2 (size controls), 3.6 (root: and glob entries), 4.7 (_quiet for
+  gmsh_mesh), 5.4, 5.8 (quiet batch jobs, logging), API map, new in 0.7.0; sim.rst
+- mesher: polygons with holes are meshed as they are (one gmsh curve loop for the outline and one
+  per hole, all run counter-clockwise, which OCC needs to cut the holes), so a ground plane with
+  any number of openings stays one polygon and one electrode, without slicing; a polygon with
+  one hole used to mesh only through a slit (one loop through both rings, poor elements along
+  it) and two or more holes failed ("Curve loop is not closed"). One-hole meshes change: on the
+  trap design the minimum element quality goes from 0.015 to 0.064 and C_trap_gnd moves 1-2%
+- mesher: the volume and extra-surface tags follow gmsh's fragment map (fragmentation returns
+  the rewritten registry), so physical groups are right when gluing renumbers or splits volumes;
+  a ground plane split in two failed ("Volume 3 does not exist") and VACUUM could end up empty
+- mesher: an electrode with volume= takes its surfaces from that extrude entry's volume, whatever
+  its physical_name; only METAL volumes were searched, so an electrode on e.g. a GATE volume got
+  no surfaces and all its capacitances were exactly 0 without an error. An electrode that ends up
+  with no surfaces now raises ValueError naming it and its volume (or z)
+- the Palace deprecation messages (dataclass configs, PalaceRunner) say 0.8.0, like the others; they said 0.7
+- known issue (TODO.md): FreeFEM capacitance from the surface flux is asymmetric (6-11%) and
+  biased low; a variational charge is tested and to be worked on separately
+- freefemer.py - .edp scripts use paths relative to the run folder (savedir), FreeFEM runs with
+                 the run folder as its working directory: results no longer depend on the
+                 notebook's cwd, and run folders can be moved
+               - new blocking FreeFEM.run_sync() for scripts / SLURM jobs; `await FreeFEM.run()` unchanged
+               - failed or timed-out scripts raise FreeFemError with the log path and its last lines
+                 (all scripts finish first, then every failure is reported); no results are gathered then
+               - logs/ff_<electrode>.log now hold raw FreeFEM output (no timestamp prefix)
+               - removed global logging.shutdown() and per-script loggers
+               - core limit follows the SLURM allocation (SLURM_CPUS_PER_TASK) or CPU affinity
+               - bug fixes: crash on empty FreeFEM output, crash on missing convergence logs,
+                 "Control Electrodes" built from capacitance results
+- gmsh_session.py - new: gmsh is initialized once per process and reset between builds instead of
+                    gmsh.finalize(); fixes abort on the 2nd GMSHmaker/GMSHmaker2D call with MPI builds of gmsh
+                  - known issue: with p4est builds, meshing with AutomaticMeshSizeField still works once per process
+- added pytest test suite (tests/), run with `python -m pytest`
+- packaging - pyproject.toml is the single source of version and dependencies;
+              zeroheliumkit.__version__ is read from the installed package metadata
+            - optional extras: core install covers geometry design; `[mesh]` gmsh meshing,
+              `[freefem]` FreeFEM runs and parsing, `[notebook]` interactive plotting, `[all]`, `[dev]`
+                >>> pip install -e ".[all]"
+            - `import zeroheliumkit` no longer imports the fem modules; zeroheliumkit.GMSHmaker etc.
+              still work (loaded on first use), and a missing extra gives an install hint
+            - removed setup.py, requirements.txt and the built wheels in dist/
+- package restructure (src layout, src/zeroheliumkit/); class and function names are unchanged:
+    zeroheliumkit.src                 -> zeroheliumkit.design
+    zeroheliumkit.helpers             -> zeroheliumkit.physics
+    zeroheliumkit.fem.gmsher          -> zeroheliumkit.mesh.builder
+    zeroheliumkit.fem.gmsh_session    -> zeroheliumkit.mesh.session
+    zeroheliumkit.fem.freefemer       -> split into zeroheliumkit.freefem.config  (ExtractConfig, MeshAdaptationConfig, FFconfigurator)
+                                                    zeroheliumkit.freefem.edp     (EDPpreparer: .edp script generation)
+                                                    zeroheliumkit.freefem.runner  (FreeFEM, FreeFEMrunner, run_edp)
+                                                    zeroheliumkit.freefem.results (ResultGatherer)
+    zeroheliumkit.fem.fieldreader     -> split into zeroheliumkit.freefem.results (FreeFemResultParser)
+                                                    zeroheliumkit.analysis.fields (FieldAnalyzer, CouplingConstants, helpers)
+    zeroheliumkit.fem.heliumsurface   -> split into zeroheliumkit.mesh.surface2d  (GMSHmaker2D)
+                                                    zeroheliumkit.freefem.heliumsurface (HeliumSurfaceFreeFEM)
+    zeroheliumkit.fem.palacer         -> zeroheliumkit.palace.palacer
+    >>> from zeroheliumkit.mesh import GMSHmaker, GMSHmaker2D
+    >>> from zeroheliumkit.freefem import FreeFEM, ExtractConfig, FreeFemResultParser
+    >>> from zeroheliumkit.analysis import FieldAnalyzer
+  analysis needs only the core install; freefem no longer needs gmsh
+  after updating, reinstall the editable package once: pip install -e .
+- the old module paths above still work in this release, with a FutureWarning, so existing notebooks
+  and .pickle designs saved with older versions keep loading (re-save them to store the new paths);
+  they will be removed in the next release
+- renamed (old names still accepted in this release, with a FutureWarning):
+    PMCSetting                          -> PMCSettings
+    GMSHmaker2D(electode_config=...)    -> GMSHmaker2D(electrode_config=...)
+- zeroheliumkit.palace exports all Palace config classes (PostProEnergyConfig, DrivenConfig, ...)
+- docs: API pages follow the new packages (mesh, freefem, analysis, palace replace gmsher, freefemer,
+        heliumsurface, fieldreader, palacer); example notebooks use the new import paths;
+        autosummary reference pages are no longer committed (generated on every build);
+        fixed GeomCollection (in supercore) and listify_colors (was tuplify_colors) entries
+- explicit run folders (workdir) for meshing and FreeFEM runs; mesh and solver can use separate folders:
+    >>> GMSHmaker(..., workdir="study/mesh", name="device")
+    >>> ffc = FFconfigurator(config_file="study/mesh/device.yaml", workdir="study/run1", ...)
+    >>> FreeFEM(ffc.output_file).run_sync(cores=4)
+  - GMSHmaker writes only <workdir>/<name>.yaml and <workdir>/geo/<name>.*
+  - FFconfigurator(workdir=...) writes <workdir>/freefem.yaml and only reads the mesh folder;
+    FreeFEM writes edp/, logs/, results/ and metadata.yaml next to the config file it is given
+  - paths in the YAMLs are relative to the YAML's folder, so a study folder can be moved
+    (older YAMLs with cwd-relative paths still load)
+  - existing outputs raise FileExistsError unless overwrite=True
+- deprecated (still working in this release, with a FutureWarning): GMSHmaker(save={...}) and
+  GMSHmaker without workdir (writes into ./dump), FFconfigurator without workdir (merges into the mesh
+  YAML in place); these keep the old behaviour of overwriting earlier results
+- gmsh is initialized without reading ~/.gmshrc, so personal gmsh settings no longer change meshes
+- bug fixes: helium surface curvature in FreeFEM runs (ExtractConfig with HeliumSurfaceFreeFEM.get_code_config)
+             failed to find its mesh since FreeFEM runs in the run folder; the mesh path is now written
+             relative to the run folder. GMSHmaker2D creates its geo/ folder itself
+- .geo_unrolled files reference their .xao by file name instead of a cwd-relative path, so they open
+  after the folder is moved; HeliumSurfaceFreeFEM(save_edp=True) writes the mesh path relative to
+  its savedir (run it from there)
+- provenance: new zeroheliumkit.tool_versions() returns the versions of Python, ZeroHeliumKit (plus the
+  git commit of an editable install, "-dirty" with uncommitted changes), gmsh and FreeFem++
+    >>> zhk.tool_versions()             # all;  zhk.tool_versions("gmsh") for some
+  - recorded as `versions` in the mesh YAML (kept as `mesh_versions` in freefem.yaml), and as
+    `Versions` and `Config File` in metadata.yaml (FreeFem++ version of the executable that ran)
+  - GMSHmaker writes the gmsh messages of each build to <workdir>/logs/gmsh_<name>.log
+- mesh step for scripts and simflow stages (zeroheliumkit.mesh.step); GMSHmaker stays the notebook API:
+    >>> from zeroheliumkit.mesh import build_mesh
+    >>> summary = build_mesh(device, config, workdir="study/mesh")   # or a .pickle of the design
+    >>> summary  # {'n_nodes': ..., 'n_elements': ..., 'min_size': ..., 'max_size': ..., 'min_quality': ...}
+  - config is a plain dict/YAML/OmegaConf mapping that names layers instead of holding geometry:
+      extrude: {trap: {layer: bottom, z_base: 0, height: 0.2, physical_name: METAL}}
+      pecs:    {mid: {layer: bottom, indices: [0], volume: trap}}
+    settings_from_config(design, config) builds GMSHmaker's settings from it
+  - the config is recorded in <name>.yaml under `config`, the design kept as <name>.pickle
+- GMSHmaker no longer changes the settings objects passed to it (works on copies), and provides
+  GMSHmaker.summary (also in <name>.yaml): node/element counts, min/max element edge, worst quality
+- FreeFEM steps for scripts and simflow stages (zeroheliumkit.freefem.step):
+    >>> from zeroheliumkit.freefem import solve_freefem, read_freefem
+    >>> scalars = solve_freefem("study/mesh", solver_config, workdir="study/run1", cores=4)
+    >>> scalars  # {'n_electrodes': 3, 'C_mid_mid': ..., 'C_mid_out': ..., ...}
+    >>> read_freefem("study/run1")   # the same, from a finished run folder, without rerunning
+  - solver_config is a plain dict/YAML mapping with FFconfigurator's field names; extract_opt entries
+    are ExtractConfig fields (lists accepted for coordinates); keys starting with "_" are ignored
+  - execution details are arguments, not config: cores (default: available cores, at most one per
+    electrode), freefem_path, timeout, retry
+- FreeFemResultParser accepts the run folder as well as its metadata.yaml, and load_data("name")
+  reads <run folder>/results/name.parquet
+- Palace rewrite (zeroheliumkit.palace; install with the new "palace" extra):
+    >>> from zeroheliumkit.palace import palace_groups, palace_template, solve_palace, load_table
+    >>> palace_groups("study/mesh")              # {'volumes': {'VACUUM': 1, ...}, 'surfaces': {...}}
+    >>> cfg = palace_template("eigenmode")       # commented starting config (also "driven")
+    >>> solve_palace("study/mesh", cfg, workdir="study/eigen")   # {'n_modes': 4, 'f_1': ..., 'Q_1': ...}
+    >>> load_table("study/fsweep", "port-S")     # any postpro CSV as a polars DataFrame
+  - configs are plain dicts/YAML laid out like Palace's JSON config; physical groups may be given by
+    name in Attributes (volumes under Domains, surfaces under Boundaries)
+  - check_palace (run by solve_palace before anything is written): names and numbers checked
+    against the mesh, the config checked against the JSON Schema of the installed Palace
+    (jsonschema), Solver block checked against Problem.Type; every problem listed with its place
+    in the config. Palace itself only warns about unknown attribute numbers and runs anyway
+  - solve_palace writes palace.json, logs/palace.log, postpro/ and metadata.yaml into the run
+    folder (mesh referenced relative to it; config as given, groups, execution settings and
+    versions recorded); overwrite protection as for FreeFEM
+  - run_palace: blocking run through Palace's "palace" launcher script (np, nt, launcher,
+    launcher_args, executable, timeout), output streamed to the screen and the log; PalaceError
+    with Palace's own error message on failure or timeout. np defaults to available cores minus 2
+  - read_palace: Eigenmode f_<m>, Q_<m>, Q_ext/kappa_ext_<port>_<m>, p_elec/p_mag_<label>_<m>;
+    Driven n_freq, f_min, f_max (S-parameters via load_table)
+  - write_palace_schema: copy of Palace's schema (names allowed) for YAML autocompletion in editors
+  - detect_palace: PALACE_PATH, PATH, then Spack installs under ~/spack
+  - tool_versions("palace") records the Palace version
+  - deprecated (FutureWarning, removed in 0.7): the Palace config dataclasses and PalaceRunner.
+    PalaceRunner.run now runs Palace in the current folder and waits for it (it opened a new
+    Terminal window and returned at once)
+  - palace notebook rewritten for dict configs, names and run folders (its driven example had the
+    vacuum and dielectric permittivities on swapped attribute numbers)
+- available_cores and the mesh-config lookup moved to zeroheliumkit._steps (shared by all steps;
+  still importable from their old places)
+- electrodes chosen by anchor: PECSettings("top", at="gate", z=0) with GMSHmaker(design=d), or in a mesh
+  config pecs: {gate: {layer: top, at: gate, volume: metal}}. at= takes anchor labels, Anchor
+  objects or (x, y) points; the polygon containing each is the electrode. Anchors move with the
+  design, so sweeps that reorder a layer's polygons keep the right electrodes. indices= still works
+  (exactly one of the two). GMSHmaker checks electrodes chosen by anchor: two electrodes in the
+  same polygon (touching after a design change) raise, polygons of their layer that belong to no
+  electrode warn
+- design step: zeroheliumkit.design.build_design({"builder": "mypkg.devices:make_trap",
+  "params": {...}} or {"pickle": path}, workdir) writes design.pickle, design.yaml (source, params,
+  SHA-256 of the builder's source file / the pickle, layers, anchors, versions) and design.png
+- zeroheliumkit.sim: stage functions with simflow's signature stage(cfg, inputs, out) -> scalars:
+  design, gmsh_mesh, freefem_solve, freefem_results, palace_solve, palace_results (and
+  tool_versions). Execution keys _np, _nt, _launcher, _launcher_args, _executable, _timeout,
+  _retry, _quiet become arguments; ZHK does not import simflow
+- mesh configs (settings_from_config / build_mesh) ignore keys starting with "_"
+- layers by name: ExtrudeSettings, SurfaceSettings and PECSettings take a layer name as well as
+  geometry, DistanceFieldMeshSettings "skeletone" or a layer name (its outlines); GMSHmaker(design=...)
+  (a Structure, a dict of layers or a .pickle path) looks them up, and anchor labels in
+  PECSettings(at=...). Names and anchors are checked before anything is written.
+  >>> ExtrudeSettings("wafer", -5, 5, "DIELECTRIC"); GMSHmaker(extrude=..., pecs=..., design=d, workdir=...)
+  settings_from_config keeps the names (GMSHmaker resolves them); geometry objects work as before
+- the mesh YAML records all settings: extrude, surfaces, pecs, pmcs and mesh_settings, with layer
+  names (layer: null where geometry was given), volumes by extrude name and anchors by label
+- docs: gmshfem notebook uses workdir (dump/mesh, dump/heliumsurface, dump/ff)
+- GMSHmaker adds the AutomaticMeshSizeField only with automatic_mesh_size_field.enabled (off by
+  default); an unfinished adaptive-meshing experiment ran on every mesh= build (hard-coded sizes,
+  two extra meshing passes, debug prints, p4est files in the cwd, abort on a 2nd meshing in a
+  process). Meshes again come from the Box/Distance fields only
+- physical volume ids follow the order of the extrude settings (were in set order, which changes
+  with Python's per-process string hashing, so the same config could number DIELECTRIC/METAL/VACUUM
+  differently in another process)
+- docs: study notebook (notebooks/study.ipynb + study_devices.py): a trap-radius sweep with
+  build_design -> build_mesh -> solve_freefem, one folder per point, finished points read back with
+  read_freefem; capacitance and coupling-profile plots, the design record, and the same steps run
+  as zeroheliumkit.sim stage functions
+- docs: docs/docs.md, a hand-written guide: installation (extras, external programs), quick start,
+  tutorial (design, meshing, FreeFEM, results, Palace, studies), concepts (steps and folders,
+  configs, records, units and sign convention, electrodes), cookbook, API map, migrating from
+  0.6.1, troubleshooting. tests/test_docs.py runs its code blocks (FreeFEM blocks when FreeFem++
+  is found), so the examples stay in step with the code
+- docs: export notebook uses the current GDS API: layer numbers from a GDSRegistryBase registry
+  (assign_gdsspecs), export_gds(filename, exclude=[]), and Reader_GDS(...).extract_geometries(cell,
+  registry) to read back named layers (it passed the layer config as `exclude`, so no layer was
+  exported, and read the removed Reader_GDS.geometries)
+- FreeFEM extract names are checked: ExtractConfig (and FFconfigurator for dict entries) raises
+  ValueError for a name that is not a FreeFEM identifier (letters and digits, starting with a letter;
+  e.g. 'phi_xy', suggesting 'phixy'), a name the generated scripts or FreeFEM already use (u, x,
+  eps, ...), or a repeated name; before, FreeFEM stopped with a syntax error after the run started
+- FreeFEM electrode names may contain '_' (checked: gate_1, port1+ run, and FreeFemResultParser keys
+  them by name), but solve_freefem raises ValueError before running when two electrode pairs give
+  the same C_<row>_<column> key (a_b/c and a/b_c both give C_a_b_c), and read_freefem refuses such a
+  run instead of one capacitance replacing the other (freefem.step.capacitance_keys)
+- FreeFEM dielectric_constants are checked against the mesh's physical volumes before anything is
+  written: a missing volume (e.g. METAL) or a non-number is a ValueError listing the mesh's volumes
+  and any names it does not have; extra names only warn. Before, a bare KeyError came from deep in
+  the script generator after freefem.yaml was written, so a rerun also needed overwrite=True
+- tests: the FreeFEM timeout/retry test gives each attempt 1 s instead of 0.3 s (it failed now and
+  then on a busy machine, the fake FreeFem++ stopped before it recorded its start)
+- FreeFEM .edp scripts reference the mesh through the path given, like freefem.yaml, instead of the
+  resolved symlink target (a cached upstream stage reached through a symlink pointed into another
+  run's folder)
+- mesh YAML: 'savedir' is written only in the deprecated ./dump and save= modes; with workdir= it
+  recorded the folder as given, e.g. a pipeline's temporary folder
+- design step: builders can be given by file, "path/to/design.py:build", loaded under a name of
+  their own (two designs' design.py, and their same-named helper modules, no longer mix up in
+  one process); builder errors name the builder
+- design_fingerprint(config) (zeroheliumkit.design.step, zeroheliumkit.sim): sha256 over the
+  builder's folder's *.py files (file builders), the module's file (module builders, found without
+  importing it) or the pickle, plus fingerprint_files; for a pipeline's cache key. design.yaml
+  records it and the files it covers
+- write_gds(design, path, layer_map, top_cell, overwrite=False): byte-identical GDS for the same
+  design (fixed timestamp, stable order), layer numbers from layer_map for this write only, a
+  ValueError naming any unmapped layer, FileExistsError for an existing file. export_gds unchanged
+- design step writes design.gds (layer_map from the config, else layers numbered in design order;
+  checked before anything is written) and records the map, the file's sha256 and the gdstk,
+  shapely and GEOS versions
+- mesh config: the section with dim/fields is now 'gmsh' (was 'mesh', i.e. mesh.mesh.dim in a
+  study config); 'mesh' still works with a FutureWarning
+- layouts and dies (round 2 Part B): zeroheliumkit.design.layout (Layout: named cells, a design
+  as built or a die; place: mirror about the x-axis through an anchor, rotate about it, move it
+  onto a point, cells and anchors namespaced; compose: frame + placements, duplicate namespaces
+  raise; footprint: bbox, hull or exact, with a margin)
+- write_gds writes a die as a top cell with one subcell per placement, <top_cell>_<namespace>,
+  referenced without transform (flatten=True: one cell); same bytes whatever the placement order;
+  layers named _... are construction layers, never written
+- zeroheliumkit.design.frames: frame(size, lane, markers, label, layers, ...) with anchors center
+  and corners and its usable area as a _usable layer; usable_area(frame) as rings;
+  text_label(text, layer, height, at, anchor) sized by capital height
+- zeroheliumkit.design.checks: check(layout, layer_map, rules) (unmapped layers, min_feature by
+  opening, min_spacing between polygons and within one by closing; mitre joins without limit so
+  sharp tips are not reported), diff(gds_a, gds_b, png) (XOR area per GDS layer), preview(layout,
+  png, labels)
+- zeroheliumkit.sim.layout_backend: build, write_gds, preview, anchors, footprint, place, compose,
+  check, diff, usable_area, for tools that manage designs and tapeouts (simflow); does not import
+  them
+- docs/docs.md 3.7: the builder convention, two example designs and a project frame builder, a
+  die (placement plan, placement and layout checks, GDS, preview picture), diff, frames, what
+  check finds
+- tapeout notebook (docs/source/notebooks/tapeout.ipynb, project in notebooks/tapeout/): designs,
+  frame, placement plan, placement and layout checks (passing and failing), GDS cells and
+  byte-identity across processes, preview, diff of two versions; die picture in
+  docs/source/_static/tapeout_die.png
+- tested: two design -> mesh -> FreeFEM chains in parallel processes in different folders write
+  nothing outside them and give the expected results; the same config again gives the same .msh
+  file and capacitances
+
 0.6.1
 ----------------
 - adding native interface with gdstk package

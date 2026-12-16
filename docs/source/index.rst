@@ -18,7 +18,8 @@ Geometry creation and assembly part is based on `Shapely <https://github.com/sha
 python package, which provides fast boolean operations on geometrical objects. ZeroHeliumKit 
 enables simple integration with `Gmsh <https://gmsh.info>`__ (mesh generation toolkit) and 
 `FreeFEM++ <https://freefem.org>`__ (finite element solver for partial differential equations) 
-to perform electric field calculations on designed geometrical structures.
+to perform electric field calculations on designed geometrical structures, and builds tapeout
+dies (designs placed on a frame, checked and written to reproducible GDS files).
 
 
 .. toctree::
@@ -45,8 +46,9 @@ to perform electric field calculations on designed geometrical structures.
    plotting
    routing
    importing
-   gmsher
-   freefemer
-   heliumsurface
-   fieldreader
-   palacer
+   mesh
+   freefem
+   analysis
+   palace
+   layout
+   sim

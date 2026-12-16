@@ -2,7 +2,7 @@ Importing
 ===========
 Contains classes for importing and exporting data in ZHK.
 
-.. currentmodule:: zeroheliumkit.src.importing
+.. currentmodule:: zeroheliumkit.design.importing
 
 .. autosummary::
    :toctree: reference/

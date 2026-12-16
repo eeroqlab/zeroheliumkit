@@ -2,7 +2,7 @@ Plotting
 ===========
 Plotting contains the ColorHandler class and functions for plotting geometries using matplotlib.
 
-.. currentmodule:: zeroheliumkit.src.plotting
+.. currentmodule:: zeroheliumkit.design.plotting
 
 .. autosummary::
    :toctree: reference/
@@ -22,4 +22,4 @@ Plotting contains the ColorHandler class and functions for plotting geometries u
     plot_polygon_idx
     segments
     set_limits
-    tuplify_colors
+    listify_colors

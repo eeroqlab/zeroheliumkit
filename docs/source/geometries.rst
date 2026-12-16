@@ -4,7 +4,7 @@ Geometries contains classes and functions for building the most common geometry 
 
 **Classes:**
 
-.. currentmodule:: zeroheliumkit.src.geometries
+.. currentmodule:: zeroheliumkit.design.geometries
 
 .. autosummary::
    :toctree: reference/

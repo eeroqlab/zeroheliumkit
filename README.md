@@ -17,19 +17,17 @@ The complete documentation (with examples) is available [here](https://zeroheliu
 
 ## Installing
 
-After cloning repository, `cd` into the new directory and install neseccary packages:
+After cloning the repository, `cd` into it and install `zeroheliumkit` with the features you need:
 ```shell
-pip install -r requirements.txt
+pip install -e .                 # geometry design, plotting, GDS/DXF/SVG import-export
+pip install -e ".[mesh]"         # + gmsh meshing (GMSHmaker)
+pip install -e ".[freefem]"      # + FreeFEM script generation, runs and result parsing
+pip install -e ".[all]"          # everything, incl. interactive notebook plotting
+pip install -e ".[dev]"          # everything + pytest, for development
 ```
-Note, if you are on Windows or Mac and don’t already have `gdspy` installed, you will need a C++ compiler (in case if you have an error in installing this package):
-* for Windows + Python 3, install the Microsoft [“Build Tools for Visual Studio”](https://visualstudio.microsoft.com/downloads/#build-tools-for-visual-studio-2019)
-* For Mac, install “Xcode” from the App Store, then run the command `xcode-select --install` in the terminal
+All dependencies are declared in `pyproject.toml`. For FEM simulations, also install the latest FreeFEM++ software, which can be found [here](https://github.com/FreeFem/FreeFem-sources/releases).
 
-Next, install `zeroheliumkit` into your environment: 
-```
-pip install -e .
-```
-You can now open your python and run `import zeroheliumkit`. The final step is to install the latest FreeFEM++ software, which can be found [here](https://github.com/FreeFem/FreeFem-sources/releases).
+Run the tests with `python -m pytest`.
 
 ## Usage
 
@@ -40,7 +38,10 @@ Creating anchors and routes [basics](docs/source/notebooks/basics.ipynb):
 <img src="docs/source/_static/anchors_routes.png" alt="zhk_logo" width="500"/>
 </p>
 
-Creating mesh and Caculating electrostatic potential distribution [fem](docs/source/notebooks/gmsh+fem.ipynb):
+Creating mesh and calculating electrostatic potential distribution [fem](docs/source/notebooks/gmshfem.ipynb):
 <p align="center">
 <img src="docs/source/_static/fig1.png" alt="zhk_logo" width="500"/>
 </p>
+
+## Adaptive meshing 
+To use the latest features in gmsh, aka `Mesh.AutomaticMeshSizeField`, you have to uninstall your default gmsh and compile it from source using external `p4est` library. See instructions [gmsh_build](docs/gmsh_build.md)
