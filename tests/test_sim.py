@@ -486,3 +486,51 @@ def test_fragment_renumbering_keeps_volumes_and_electrodes(tmp_path):
         end_gmsh_session()
     assert all(len(v) > 0 for v in volumes.values())  # VACUUM was left empty before
     assert not (faces["trap"] & faces["gnd"]) and not (faces["gnd"] & faces["aux"])
+
+
+def make_top_gate() -> Structure:
+    """A trap in an opening of a ground plane, and a separate gate layer above it."""
+    from zeroheliumkit import Circle
+    d = Structure()
+    d.add(Layer("wafer", Square(20)))
+    top = Layer("top", Square(20))
+    top.cut(Circle(3))
+    top.add(Circle(2))
+    d.add(top)
+    d.add(Layer("gate", Rectangle(4, 4, (1, 0))))
+    d.anchors.add([Anchor((0, 0), 0, "trap"), Anchor((9, 0), 0, "gnd"), Anchor((1, 0), 0, "aux")])
+    return d
+
+
+def top_gate_config(aux: dict) -> dict:
+    extrude = dict(GEOMETRY["extrude"])
+    extrude["gatev"] = {"layer": "gate", "z_base": 3, "height": 0.5, "physical_name": "GATE"}
+    extrude["vacuum"] = dict(extrude["vacuum"], cut=["metal", "gatev"])
+    pecs = {"trap": {"layer": "top", "at": "trap", "volume": "metal"},
+            "gnd": {"layer": "top", "at": "gnd", "volume": "metal"}, "aux": aux}
+    return {"extrude": extrude, "pecs": pecs, "gmsh": {"dim": 3, "fields": {"Box": [
+        {"Thickness": 4, "VIn": 1.0, "VOut": 3.0, "box": [-10, 10, -10, 10, -4, 6]}]}}}
+
+
+@pytest.mark.freefem
+def test_electrode_on_a_volume_not_named_metal(tmp_path, freefem_path):
+    """An electrode on its own volume (physical name GATE): it used to get no surfaces, and all
+    its capacitances were exactly 0 without an error."""
+    for stage in ("design", "mesh", "freefem"):
+        (tmp_path / stage).mkdir()
+    sim.design({"builder": "test_sim:make_top_gate", "params": {}}, {}, tmp_path / "design")
+    config = top_gate_config({"layer": "gate", "at": "aux", "volume": "gatev"})
+    sim.gmsh_mesh(config, {"design": tmp_path / "design"}, tmp_path / "mesh")
+    solver = {"dielectric_constants": {"DIELECTRIC": 11.7, "VACUUM": 1.0, "METAL": 1.0, "GATE": 1.0},
+              "ff_polynomial": 1, "extract_opt": [], "_np": 3, "_executable": freefem_path}
+    c = sim.freefem_solve(solver, {"mesh": tmp_path / "mesh"}, tmp_path / "freefem")
+    assert abs(c["C_aux_aux"]) > 1
+    assert abs(c["C_aux_trap"]) > 0.1 and abs(c["C_trap_aux"]) > 0.1  # the gate sees the trap
+
+
+@pytest.mark.filterwarnings("ignore:electrodes aux")  # the misplaced anchor leaves a polygon unused
+def test_electrode_with_no_surfaces_is_an_error(tmp_path):
+    """A polygon outside the electrode's volume (the 'gnd' anchor is far from the gate volume)."""
+    config = top_gate_config({"layer": "top", "at": "gnd", "volume": "gatev"})
+    with pytest.raises(ValueError, match="electrode 'aux' has no surfaces.*volume 'gatev'"):
+        build_mesh(make_top_gate(), config, tmp_path, save_design=False)

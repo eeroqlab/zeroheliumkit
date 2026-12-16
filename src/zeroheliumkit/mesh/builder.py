@@ -637,6 +637,7 @@ class GMSHmaker():
         try:
             vols = self.create_gmsh_objects()
             vols = self.fragmentation(vols)
+            self.volume_tags = vols  # extrude name -> gmsh volume tags (after fragmentation)
             self.physicalVolumes = self.create_PhysicalVolumes(vols)
             if self.pecs:
                 self.physicalSurfaces = self.create_PhysicalSurfaces()
@@ -998,26 +999,43 @@ class GMSHmaker():
         """
         Defines the physical Surfaces, where voltages will be applied.
 
+        An electrode with ``volume`` takes the boundary of that extrude entry's volume (whatever its
+        physical name) at each of its polygons; one with only ``z`` takes the surface closest to
+        each polygon, plus the boundary of a ``METAL`` volume there.
+
         Returns:
             dict: populated electrodes config dict
+
+        Raises:
+            ValueError: if an electrode ends up with no surfaces.
         """
         
         metal_group = self.physicalVolumes.get("METAL")
         metal_volume_tags = metal_group['tags'] if metal_group else []
+        volume_names = {id(v): k for k, v in self.extrude.items()}
 
         allSurfaces = gmsh.model.occ.getEntities(dim=2)
 
         # populating electrodes with gmshEntities
         for pec_name, config in self.pecs.items():
+            if config.volume is not None:
+                candidates = self.volume_tags[volume_names[id(config.volume)]]
+            else:
+                candidates = metal_volume_tags
             for poly in config.prepared_polygons:
                 point_inside = point_on_surface(poly)
-                for volumetag in metal_volume_tags:
+                for volumetag in candidates:
                     if gmsh.model.isInside(3, volumetag, [point_inside.x, point_inside.y, config.z], parametric=False):
                         _, down = gmsh.model.getAdjacencies(3, volumetag)  # 'down' contains all surface tags the boundary of the volume is made of, 'up' is empty
                         config.tags.extend(down)
                 if config.volume is None:
                     outDimTags, _, _ = gmsh.model.occ.getClosestEntities(point_inside.x, point_inside.y, config.z, allSurfaces, n=1)
                     config.tags.append(outDimTags[0][1])
+            if not config.tags:
+                where = (f"volume '{volume_names[id(config.volume)]}'" if config.volume is not None
+                         else f"z = {config.z:g}")
+                raise ValueError(f"electrode '{pec_name}' has no surfaces: none of its polygons "
+                                 f"lies in {where}")
         
         # assigning self.pecs to group_ids
         offset = len(self.physicalVolumes) # to avoid overlapping group_ids between volumes and surfaces

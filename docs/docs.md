@@ -1029,6 +1029,9 @@ An electrode is a set of polygons of one layer, at one height:
 - `indices:` polygon indices in the layer. Simple, but they change when the design changes.
 
 Give exactly one of the two. The height is `z:` or `volume:` (the middle of that extrude entry).
+With `volume:` the electrode is the boundary of that extrude entry's volume at its polygons,
+whatever its `physical_name` (a gate layer extruded as `GATE` works like `METAL`); an electrode
+that ends up with no surfaces is an error.
 GMSHmaker checks electrodes chosen by anchor before building anything:
 two electrodes in the same polygon (for example two gates that touch after a design change) raise
 an error naming both; polygons of the layer that belong to no electrode give a warning with their
