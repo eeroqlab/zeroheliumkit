@@ -2,9 +2,10 @@
 functions.py
 
 This file contains utility functions for geometric operations, such as calculating distances,
-    creating boundary anchors, and extracting coordinates from points.
+    creating boundary anchors, extracting coordinates from points, and splitting structures.
 """
 
+from typing import TYPE_CHECKING
 from numpy import cos, sin, pi
 
 import gdstk
@@ -13,6 +14,9 @@ from shapely import distance, line_locate_point, unary_union
 
 from .anchors import Anchor, Layer, GDSRegistryBase
 from .utils import get_normals_along_line
+
+if TYPE_CHECKING:  # core imports importing, which imports this module
+    from .core import Entity
 
 
 def get_distance(p1: tuple | Point | Anchor, p2: tuple | Point | Anchor) -> float:
@@ -195,3 +199,38 @@ def convert_cell_to_zhk(cell: gdstk.Cell, registry: GDSRegistryBase, depth: int=
             merged = MultiPolygon([merged])
         named_layers[lname] = Layer(lname, merged, gds_spec=registry[lname].value)
     return named_layers
+
+
+def split(entity: 'Entity', line: LineString | list) -> tuple['Entity', 'Entity']:
+    """
+    Splits a structure in two by a line: its layers, skeletone and anchors, each with its own
+    ``split`` (see Layer.split, Skeletone.split, MultiAnchor.split).
+
+    The line (a LineString or a list of points) is extended to infinity along its first and last
+    segments, so it always divides the plane in two; it may be bent but must not cross itself.
+    Polygons and skeletone lines crossing it are cut; an anchor exactly on the line goes to both
+    halves. The entity is not changed.
+
+    Args:
+        entity (Entity): A Structure, SuperStructure, GeomCollection, ...
+        line (LineString | list): The cut.
+
+    Returns:
+        tuple[Entity, Entity]: ``(left, right)``: copies of ``entity`` (same class, every layer
+        kept, a layer may be empty on one side), with what lies to the left and to the right of
+        the line, walking along it from its first point.
+
+    Raises:
+        ValueError: if the line has fewer than two distinct points or crosses itself.
+
+    Example:
+        >>> left, right = split(structure, [(0, -100), (0, 100)])   # left: x < 0, right: x > 0
+    """
+    left, right = entity.copy(), entity.copy()
+    for lname in entity.layers:
+        layer_left, layer_right = getattr(entity, lname).split(line)
+        setattr(left, lname, layer_left)
+        setattr(right, lname, layer_right)
+    left.skeletone, right.skeletone = entity.skeletone.split(line)
+    left.anchors, right.anchors = entity.anchors.split(line)
+    return left, right

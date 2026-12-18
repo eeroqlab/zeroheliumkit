@@ -33,7 +33,8 @@ from matplotlib.axes import Axes as mpl_axes
 
 from functools import wraps
 
-from .utils import fmodnew, append_line, has_interior, flatten_multipolygon, split_polygon, polygonize_text
+from .utils import (fmodnew, append_line, has_interior, flatten_multipolygon, split_polygon, polygonize_text,
+                    half_planes, line_parts)
 from .settings import GRID_SIZE, BLACK, RED, DARKGRAY
 from .plotting import default_ax, plot_polygon_idx, plot_line_idx_in_polygon, draw_labels
 
@@ -479,6 +480,26 @@ class MultiAnchor():
         return new_instance
 
 
+    def split(self, line: LineString | list) -> tuple['MultiAnchor', 'MultiAnchor']:
+        """
+        Splits the anchors in two by a line: copies of the anchors on each side. An anchor
+        exactly on the line goes to both.
+
+        The line (a LineString or a list of points) is extended to infinity along its first and
+        last segments, so it always divides the plane in two; it may be bent but must not cross
+        itself. ``left`` is what lies to the left when walking along the line from its first
+        point. This object is not changed.
+
+        Returns:
+            tuple[MultiAnchor, MultiAnchor]: ``(left, right)``.
+        """
+        sides = half_planes(line, GeometryCollection([a.point for a in self.multipoint]))
+        cut = sides[0].boundary.intersection(sides[1].boundary)  # the (extended) line
+        return tuple(MultiAnchor([copy.deepcopy(a) for a in self.multipoint
+                                  if side.contains(a.point) or cut.distance(a.point) <= GRID_SIZE])
+                     for side in sides)
+
+
     def rotate(self, angle: float, origin: tuple=(0,0)) -> 'MultiAnchor':
         """ 
         Rotates all anchors by a given angle around a specified origin point.
@@ -762,6 +783,22 @@ class Skeletone():
         return copy.deepcopy(self)
 
 
+    def split(self, line: LineString | list) -> tuple['Skeletone', 'Skeletone']:
+        """
+        Splits the skeletone in two by a line: lines crossing it are cut there.
+
+        The line (a LineString or a list of points) is extended to infinity along its first and
+        last segments, so it always divides the plane in two; it may be bent but must not cross
+        itself. ``left`` is what lies to the left when walking along the line from its first
+        point. This object is not changed.
+
+        Returns:
+            tuple[Skeletone, Skeletone]: ``(left, right)``.
+        """
+        return tuple(Skeletone(line_parts(self.lines.intersection(side)))
+                     for side in half_planes(line, self.lines))
+
+
     def rotate(self, angle: float=0, origin=(0,0)) -> 'Skeletone':
         """ 
         Rotates the skeletone by the given angle around the origin.
@@ -1029,6 +1066,27 @@ class Layer():
             A new instance of Layer with the same polygons.
         """
         return copy.deepcopy(self)
+
+
+    def split(self, line: LineString | list) -> tuple['Layer', 'Layer']:
+        """
+        Splits the layer in two by a line: polygons crossing it are cut there. Both halves keep
+        the layer's name, color and GDS spec; one may be empty.
+
+        The line (a LineString or a list of points) is extended to infinity along its first and
+        last segments, so it always divides the plane in two; it may be bent but must not cross
+        itself. ``left`` is what lies to the left when walking along the line from its first
+        point. This object is not changed.
+
+        Returns:
+            tuple[Layer, Layer]: ``(left, right)``.
+        """
+        halves = []
+        for side in half_planes(line, self.polygons):
+            half = self.copy()
+            half.crop(side)
+            halves.append(half)
+        return tuple(halves)
 
 
     def clear(self) -> 'Layer':

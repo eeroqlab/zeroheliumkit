@@ -1,8 +1,9 @@
+import math
 import numpy as np
 from typing import Tuple, List
 from math import fmod, sqrt
 
-from shapely import Polygon, MultiPolygon, LineString, Point, MultiLineString
+from shapely import Polygon, MultiPolygon, LineString, Point, MultiLineString, GeometryCollection, box
 from shapely import ops, affinity, unary_union
 from shapely import get_num_interior_rings
 from shapely import (centroid, line_interpolate_point, intersection,
@@ -519,6 +520,74 @@ def split_polygon(polygon: Polygon | MultiPolygon, splitter: LineString) -> Mult
         if isinstance(geom, Polygon):
             polygons.append(geom)
     return MultiPolygon(polygons)
+
+
+def half_planes(line: LineString | list, *extent) -> tuple[Polygon, Polygon]:
+    """
+    The two sides of a polyline extended to infinity at both ends, as polygons large enough to
+    hold every geometry in ``extent``.
+
+    The first and last segments of ``line`` are extended along their own direction, so a two-point
+    line is an infinite straight cut and a bent line a bent one.
+
+    Args:
+        line (LineString | list): The cut, with at least two distinct points; it must not cross
+            itself.
+        *extent: Geometries the two sides must contain (empty ones are skipped).
+
+    Returns:
+        tuple[Polygon, Polygon]: ``(left, right)``, as seen walking along ``line`` from its first
+        point. Both contain the (extended) line on their boundary.
+
+    Raises:
+        ValueError: if the line has fewer than two distinct points or crosses itself.
+    """
+    coords = [tuple(c) for c in (line.coords if isinstance(line, LineString) else line)]
+    coords = [c for i, c in enumerate(coords) if i == 0 or c != coords[i - 1]]
+    if len(coords) < 2:
+        raise ValueError("the slicing line needs at least two distinct points")
+    if not LineString(coords).is_simple:
+        raise ValueError("the slicing line must not cross itself")
+
+    # a box around everything, with the line well inside it
+    geoms = [g for g in (*extent, LineString(coords)) if g is not None and not g.is_empty]
+    xmin, ymin, xmax, ymax = GeometryCollection(geoms).bounds
+    pad = max(xmax - xmin, ymax - ymin, 1.0)
+    frame = box(xmin - pad, ymin - pad, xmax + pad, ymax + pad)
+
+    # extend both ends past the box: the extended line then crosses it exactly once
+    reach = 4 * math.hypot(xmax - xmin + 2 * pad, ymax - ymin + 2 * pad)
+    def ray(a, b):  # from b, away from a
+        d = math.hypot(b[0] - a[0], b[1] - a[1])
+        return (b[0] + (b[0] - a[0]) / d * reach, b[1] + (b[1] - a[1]) / d * reach)
+    extended = LineString([ray(coords[1], coords[0]), *coords, ray(coords[-2], coords[-1])])
+
+    pieces = [g for g in ops.split(frame, extended).geoms if isinstance(g, Polygon)]
+    if len(pieces) != 2:
+        raise ValueError(f"the slicing line divides the plane into {len(pieces)} parts, not 2")
+
+    # the piece to the left of the first segment's middle
+    (x0, y0), (x1, y1) = coords[0], coords[1]
+    length = math.hypot(x1 - x0, y1 - y0)
+    eps = min(length / 4, 1e3 * GRID_SIZE)
+    probe = Point((x0 + x1) / 2 - (y1 - y0) / length * eps, (y0 + y1) / 2 + (x1 - x0) / length * eps)
+    left = pieces[0] if pieces[0].contains(probe) else pieces[1]
+    right = pieces[1] if left is pieces[0] else pieces[0]
+    return left, right
+
+
+def line_parts(geom) -> MultiLineString:
+    """The line parts of an intersection result (points where a route only touches are dropped)."""
+    if geom.is_empty:
+        return MultiLineString()
+    parts = list(geom.geoms) if hasattr(geom, "geoms") else [geom]
+    lines = []
+    for part in parts:
+        if isinstance(part, LineString):
+            lines.append(part)
+        elif isinstance(part, MultiLineString):
+            lines.extend(part.geoms)
+    return MultiLineString(lines)
 
 
 def flatten_multipolygon(mp: MultiPolygon, cut_position: float=None) -> MultiPolygon:

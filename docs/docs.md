@@ -229,6 +229,14 @@ Useful operations on a structure: `cut(polygon)` and `crop(polygon)` on all laye
 `mirror("y", keep_original=True)`, `copy()`, `rename("old", "new")`, `remove("layer")`,
 `snap_to(point_from, point_to)`.
 
+`left, right = split(trap, line)` (`from zeroheliumkit import split`) cuts a structure in two
+along a line: layers, skeleton and anchors. The line (a `LineString` or a list of points) may be
+bent; its ends are extended to infinity, so a short line through the design is enough. `left` is
+what lies to the left when walking along the line from its first point. Anchors exactly on the
+line go to both halves, and the structure itself is not changed. The pieces split on their own
+too, with the same rules: `layer.split(line)`, `trap.skeletone.split(line)`,
+`trap.anchors.split(line)`, each returning `(left, right)` copies.
+
 #### 3.1.3 Anchors and assembling
 
 **Anchors** are labelled points with a direction (degrees from +x). They mark where structures
@@ -1350,6 +1358,7 @@ One line per name; the docstrings have the details. Names marked † are depreca
 | `append(other, anchoring=("a", "b"), direction_snap=False, remove_anchor=False, upd_alabels=None, move_s=None, rotate_s=None)` | add another entity, its anchor `b` placed on this anchor `a` (Structure) |
 | `move(dx, dy)`, `rotate(angle, origin)`, `mirror(axis, keep_original=True)`, `scale(xf, yf)`, `snap_to(p_from, p_to)` | transform everything, anchors and skeleton included; return self, so calls chain |
 | `cut(geom)`, `crop(geom)`, `slice(lines)`, `clean()` | boolean operations on all layers |
+| `split(structure, line) -> (left, right)` | function: two new structures, one each side of a (bent) line: layers, skeleton and anchors; the line is extended at both ends. `Layer`, `Skeletone` and `MultiAnchor` have `.split(line) -> (left, right)` too |
 | `copy(rename_anchors=False)` | deep copy |
 | `quickplot(size="large", color_config=None, zoom=None, show_idx=False, labels=False)` | plot all layers and anchors |
 | `export_gds(filename, exclude, cell_name="toplevel")`, `export_dxf(filename, layers)`, `export_pickle(filename)` | write files ([3.1.6](#316-import-and-export)) |
