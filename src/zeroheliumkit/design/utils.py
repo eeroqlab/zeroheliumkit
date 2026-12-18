@@ -590,6 +590,34 @@ def line_parts(geom) -> MultiLineString:
     return MultiLineString(lines)
 
 
+def polygon_containing(geometry: Polygon | MultiPolygon, point: Point | tuple,
+                       on_edge: bool=False) -> Polygon | None:
+    """
+    The polygon of ``geometry`` that contains ``point``.
+
+    Args:
+        geometry (Polygon | MultiPolygon): The polygons to search.
+        point (Point | tuple): The location.
+        on_edge (bool): Also accept a polygon whose edge (outline or hole rim) passes within
+            ``GRID_SIZE`` of the point. A polygon strictly containing the point always wins;
+            among edge matches the nearest wins, then the first.
+
+    Returns:
+        Polygon | None: The polygon, or ``None`` if the point is outside every polygon (or on an
+        edge, unless ``on_edge``). With overlapping polygons the first one containing it.
+    """
+    point = point if isinstance(point, Point) else Point(*point)
+    polygons = [g for g in to_geometry_list(geometry) if isinstance(g, Polygon)]
+    for poly in polygons:
+        if poly.contains(point):
+            return poly
+    if on_edge and polygons:
+        distance, i = min((poly.distance(point), i) for i, poly in enumerate(polygons))
+        if distance <= GRID_SIZE:
+            return polygons[i]
+    return None
+
+
 def flatten_multipolygon(mp: MultiPolygon, cut_position: float=None) -> MultiPolygon:
     """ 
     Removes holes from a MultiPolygon object containing Polygons with holes.

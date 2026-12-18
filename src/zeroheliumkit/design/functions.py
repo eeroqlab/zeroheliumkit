@@ -2,7 +2,8 @@
 functions.py
 
 This file contains utility functions for geometric operations, such as calculating distances,
-    creating boundary anchors, extracting coordinates from points, and splitting structures.
+    creating boundary anchors, extracting coordinates from points, splitting structures and finding
+    the polygon at a location.
 """
 
 from typing import TYPE_CHECKING
@@ -234,3 +235,38 @@ def split(entity: 'Entity', line: LineString | list) -> tuple['Entity', 'Entity'
     left.skeletone, right.skeletone = entity.skeletone.split(line)
     left.anchors, right.anchors = entity.anchors.split(line)
     return left, right
+
+
+def polygon_at(entity: 'Entity', layer: str, location: str | Anchor | Point | tuple,
+               on_edge: bool = False) -> Polygon | None:
+    """
+    The polygon of one of a structure's layers at a location.
+
+    Args:
+        entity (Entity): A structure (any Entity).
+        layer (str): The layer's name.
+        location (str | Anchor | Point | tuple): An anchor label (looked up in the structure's
+            anchors), an anchor, a point or ``(x, y)``.
+        on_edge (bool): Also accept a polygon whose edge (outline or hole rim) passes within
+            ``GRID_SIZE`` of the location. A polygon strictly containing it always wins; among
+            edge matches the nearest wins.
+
+    Returns:
+        Polygon | None: The polygon, or ``None`` if the location is
+        outside every polygon of the layer (or on an edge, unless ``on_edge``).
+
+    Raises:
+        ValueError: if the structure has no such layer, or no anchor with that label.
+
+    Example:
+        >>> polygon_at(trap, "bottom", "mid")
+        >>> polygon_at(trap, "bottom", (0, 50), on_edge=True)
+    """
+    if layer not in entity.layers:
+        raise ValueError(f"no layer '{layer}' (layers: {', '.join(entity.layers) or 'none'})")
+    if isinstance(location, str):
+        if not entity.anchors.has_label(location):
+            raise ValueError(f"no anchor '{location}' "
+                             f"(anchors: {', '.join(map(str, entity.anchors.labels)) or 'none'})")
+        location = entity.anchors[location]
+    return getattr(entity, layer).polygon_at(location, on_edge)

@@ -237,6 +237,14 @@ line go to both halves, and the structure itself is not changed. The pieces spli
 too, with the same rules: `layer.split(line)`, `trap.skeletone.split(line)`,
 `trap.anchors.split(line)`, each returning `(left, right)` copies.
 
+`polygon_at(trap, "bottom", "mid")` (`from zeroheliumkit import polygon_at`) returns the polygon
+of layer `bottom` at a location: an anchor label (looked up in the structure's anchors), an
+`Anchor`, a `Point` or `(x, y)`. It returns `None` when the location is outside every polygon, in
+a hole, or exactly on an edge. With `on_edge=True` a polygon whose outline or hole rim passes
+within `GRID_SIZE` of the location counts too (the nearest one if several do), but a polygon
+that strictly contains it always wins. An unknown layer or label raises `ValueError`. On one
+layer: `trap.bottom.polygon_at((x, y), on_edge=False)`. The mesher's `at:` uses the same lookup.
+
 #### 3.1.3 Anchors and assembling
 
 **Anchors** are labelled points with a direction (degrees from +x). They mark where structures
@@ -1359,6 +1367,7 @@ One line per name; the docstrings have the details. Names marked † are depreca
 | `move(dx, dy)`, `rotate(angle, origin)`, `mirror(axis, keep_original=True)`, `scale(xf, yf)`, `snap_to(p_from, p_to)` | transform everything, anchors and skeleton included; return self, so calls chain |
 | `cut(geom)`, `crop(geom)`, `slice(lines)`, `clean()` | boolean operations on all layers |
 | `split(structure, line) -> (left, right)` | function: two new structures, one each side of a (bent) line: layers, skeleton and anchors; the line is extended at both ends. `Layer`, `Skeletone` and `MultiAnchor` have `.split(line) -> (left, right)` too |
+| `polygon_at(structure, layer, location, on_edge=False) -> Polygon \| None` | function: the layer's polygon at an anchor label, `Anchor`, `Point` or `(x, y)`; `None` outside, in a hole or on an edge (unless `on_edge`, tolerance `GRID_SIZE`). `Layer.polygon_at(location, on_edge=False)` for one layer |
 | `copy(rename_anchors=False)` | deep copy |
 | `quickplot(size="large", color_config=None, zoom=None, show_idx=False, labels=False)` | plot all layers and anchors |
 | `export_gds(filename, exclude, cell_name="toplevel")`, `export_dxf(filename, layers)`, `export_pickle(filename)` | write files ([3.1.6](#316-import-and-export)) |

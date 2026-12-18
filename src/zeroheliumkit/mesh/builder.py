@@ -20,6 +20,7 @@ from pathlib import Path
 
 from ..design import Layer, Anchor, MultiAnchor
 from ..design.importing import Reader_Pickle
+from ..design.utils import polygon_containing
 from .session import start_gmsh_session, end_gmsh_session, write_geo_unrolled
 from .._workdir import check_overwrite, warn_cwd_fallback, relative_posix
 from ..provenance import tool_versions
@@ -240,12 +241,12 @@ class PECSettings:
             return
         for marker in self.at:
             label, point = _anchor_point(marker, anchors)
-            inside = [poly for poly in polygons if poly.contains(point)]
-            if not inside:
+            poly = polygon_containing(self.geometry, point)
+            if poly is None:
                 raise ValueError(f"PECSettings: anchor {label} at ({point.x:g}, {point.y:g}) is "
                                  f"not inside any polygon of the layer (outside it, or on an edge)")
-            if not any(inside[0].equals(p) for p in self.prepared_polygons):
-                self.prepared_polygons.append(inside[0])
+            if not any(poly.equals(p) for p in self.prepared_polygons):
+                self.prepared_polygons.append(poly)
                 self.markers.append(label)
 
 

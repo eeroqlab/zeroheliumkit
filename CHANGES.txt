@@ -75,6 +75,12 @@ Changes
   and is extended to infinity along its first and last segments; left is left of the line
   walking from its first point; anchors on the line go to both halves; nothing is changed in
   place. Helpers in design.utils: half_planes(line, *geoms), line_parts(geom)
+- polygon_at(structure, layer, location, on_edge=False) -> Polygon | None (zeroheliumkit.polygon_at):
+  the layer's polygon at an anchor label, Anchor, Point or (x, y); None outside, in a hole or on
+  an edge; on_edge=True also takes a polygon whose edge passes within GRID_SIZE (strict
+  containment wins, then the nearest). Unknown layer or label raises ValueError.
+  Layer.polygon_at(location, on_edge=False) for one layer; helper
+  design.utils.polygon_containing(geometry, point, on_edge=False), which the mesher's at: now uses
 - known issue (TODO.md): FreeFEM capacitance from the surface flux is asymmetric (6-11%) and
   biased low; a variational charge is tested and to be worked on separately
 - freefemer.py - .edp scripts use paths relative to the run folder (savedir), FreeFEM runs with

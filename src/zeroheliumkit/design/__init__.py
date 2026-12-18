@@ -1,6 +1,6 @@
 from .anchors import Anchor, MultiAnchor, Skeletone, Layer
 from .core import Entity, Structure
-from .functions import split
+from .functions import split, polygon_at
 from .step import build_design
 from .gds import write_gds
 from .layout import Layout
@@ -21,6 +21,7 @@ __all__ = [
     "Entity",
     "Structure",
     "split",
+    "polygon_at",
     "GeomCollection",
     "SuperStructure",
     "ContinuousLineBuilder",

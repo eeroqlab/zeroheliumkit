@@ -34,7 +34,7 @@ from matplotlib.axes import Axes as mpl_axes
 from functools import wraps
 
 from .utils import (fmodnew, append_line, has_interior, flatten_multipolygon, split_polygon, polygonize_text,
-                    half_planes, line_parts)
+                    half_planes, line_parts, polygon_containing)
 from .settings import GRID_SIZE, BLACK, RED, DARKGRAY
 from .plotting import default_ax, plot_polygon_idx, plot_line_idx_in_polygon, draw_labels
 
@@ -1087,6 +1087,23 @@ class Layer():
             half.crop(side)
             halves.append(half)
         return tuple(halves)
+
+
+    def polygon_at(self, location: Anchor | Point | tuple, on_edge: bool = False) -> Polygon | None:
+        """
+        The layer's polygon at a location.
+
+        Args:
+            location (Anchor | Point | tuple): An anchor, a point or ``(x, y)``.
+            on_edge (bool): Also accept a polygon whose edge (outline or hole rim) passes within
+                ``GRID_SIZE`` of the location. A polygon strictly containing it always wins.
+
+        Returns:
+            Polygon | None: The polygon, or ``None`` if the location is outside every polygon (or
+            on an edge, unless ``on_edge``).
+        """
+        point = location.point if isinstance(location, Anchor) else location
+        return polygon_containing(self.polygons, point, on_edge)
 
 
     def clear(self) -> 'Layer':
