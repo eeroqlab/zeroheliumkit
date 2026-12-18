@@ -34,7 +34,7 @@ from matplotlib.axes import Axes as mpl_axes
 from functools import wraps
 
 from .utils import (fmodnew, append_line, has_interior, flatten_multipolygon, split_polygon, polygonize_text,
-                    half_planes, line_parts, polygon_containing)
+                    half_planes, line_parts, polygon_containing, to_geometry_list)
 from .settings import GRID_SIZE, BLACK, RED, DARKGRAY
 from .plotting import default_ax, plot_polygon_idx, plot_line_idx_in_polygon, draw_labels
 
@@ -1391,22 +1391,63 @@ class Layer():
         return updated
 
 
-    def remove(self, polygon_id: int | tuple | list = None):
+    def remove(self, polygon_id: int | tuple | list = None) -> 'Layer':
         """
-        Removes a polygon from a layer.
+        Removes polygons from a layer by index.
 
         Args:
-            polygon_id (int | tuple | list): The index of the polygon to be removed.
+            polygon_id (int | tuple | list): The index (or indices) of the polygons to remove.
+                If None, all polygons are removed.
+
+        Returns:
+            Layer: Updated instance (self).
         """
-        if not polygon_id:
+        if polygon_id is None:
             self.polygons = MultiPolygon()
             return self
 
         if isinstance(polygon_id, int):
             polygon_id = [polygon_id]
 
-        poly_list = list(self.polygons.geoms)
+        poly_list = to_geometry_list(self.polygons)
         self.polygons = MultiPolygon([poly for i, poly in enumerate(poly_list) if i not in polygon_id])
+        return self
+
+
+    def remove_at(self, *locations: Anchor | Point | tuple, on_edge: bool = False,
+                  ignore_missing: bool = False) -> 'Layer':
+        """
+        Removes the polygons at the given locations (the polygon ``polygon_at`` finds for each).
+
+        Args:
+            *locations (Anchor | Point | tuple): Anchors, points or ``(x, y)``. A polygon hit by
+                several locations is removed once.
+            on_edge (bool): Also accept a polygon whose edge (outline or hole rim) passes within
+                ``GRID_SIZE`` of a location. A polygon strictly containing it always wins.
+            ignore_missing (bool): Skip locations with no polygon instead of raising.
+
+        Returns:
+            Layer: Updated instance (self).
+
+        Raises:
+            ValueError: if a location has no polygon (outside, in a hole or on an edge), unless
+                ``ignore_missing``. Then nothing is removed.
+
+        Example:
+            >>> trap.bottom.remove_at(trap.anchors["mid"], (0, 50))
+        """
+        found = []
+        for location in locations:
+            poly = self.polygon_at(location, on_edge)
+            if poly is None:
+                if ignore_missing:
+                    continue
+                point = location.point if isinstance(location, Anchor) else Point(location)
+                raise ValueError(f"layer '{self.name}' has no polygon at ({point.x:g}, {point.y:g}) "
+                                 f"(outside, in a hole or on an edge)")
+            found.append(poly)
+        self.polygons = MultiPolygon([p for p in to_geometry_list(self.polygons)
+                                      if isinstance(p, Polygon) and not any(p.equals(f) for f in found)])
         return self
 
 

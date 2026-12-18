@@ -1,4 +1,4 @@
-"""polygon_at(structure, layer, location) and Layer.polygon_at: the polygon at a location."""
+"""polygon_at(structure, layer, location), Layer.polygon_at, Layer.remove_at and Layer.remove by index."""
 
 import pytest
 from shapely import MultiPolygon, Point
@@ -57,3 +57,34 @@ def test_unknown_layer_or_label_raises():
         polygon_at(s, "nope", (0, 0))
     with pytest.raises(ValueError, match="no anchor 'nope'"):
         polygon_at(s, "top", "nope")
+
+
+def test_remove_at_removes_each_hit_polygon_once():
+    s = make()
+    out = s.top.remove_at(s.anchors["mid"], (1, 1), Point(-2, 2))   # all three hit the left square
+    assert out is s.top
+    assert len(s.top.polygons.geoms) == 1 and s.top.polygon_at((17, 3)) is not None
+
+
+def test_remove_at_on_edge_and_misses():
+    s = make()
+    with pytest.raises(ValueError, match=r"layer 'top' has no polygon at \(20, 0\)"):
+        s.top.remove_at((17, 3), (20, 0))                    # (20, 0) is in the hole
+    assert len(s.top.polygons.geoms) == 2                    # a miss removes nothing
+    with pytest.raises(ValueError, match=r"\(5, 0\)"):
+        s.top.remove_at(Point(5, 0))                          # on an edge
+    s.top.remove_at((20, 0), (50, 0), (17, 3), ignore_missing=True)
+    assert len(s.top.polygons.geoms) == 1
+    s.top.remove_at(s.anchors["edge"], on_edge=True)
+    assert s.top.is_empty
+
+
+def test_remove_by_index_zero_removes_only_that_polygon():
+    s = make()
+    s.top.remove(0)
+    assert len(s.top.polygons.geoms) == 1 and s.top.polygon_at((17, 3)) is not None
+    s.top.remove([])
+    assert len(s.top.polygons.geoms) == 1
+    single = Layer("one", Square(4))                        # a plain Polygon, not a MultiPolygon
+    assert single.remove(1).polygons.area == pytest.approx(16)
+    assert single.remove().is_empty

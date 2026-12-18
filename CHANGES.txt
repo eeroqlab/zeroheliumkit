@@ -81,6 +81,11 @@ Changes
   containment wins, then the nearest). Unknown layer or label raises ValueError.
   Layer.polygon_at(location, on_edge=False) for one layer; helper
   design.utils.polygon_containing(geometry, point, on_edge=False), which the mesher's at: now uses
+- Layer.remove_at(*locations, on_edge=False, ignore_missing=False): removes the polygons at anchors,
+  points or (x, y), in place; a location with no polygon raises ValueError (nothing removed)
+  unless ignore_missing=True
+- fix: Layer.remove(0) and remove([]) cleared the whole layer (only None does now); remove on a
+  layer holding a single Polygon raised AttributeError
 - known issue (TODO.md): FreeFEM capacitance from the surface flux is asymmetric (6-11%) and
   biased low; a variational charge is tested and to be worked on separately
 - freefemer.py - .edp scripts use paths relative to the run folder (savedir), FreeFEM runs with

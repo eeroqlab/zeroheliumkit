@@ -245,6 +245,11 @@ within `GRID_SIZE` of the location counts too (the nearest one if several do), b
 that strictly contains it always wins. An unknown layer or label raises `ValueError`. On one
 layer: `trap.bottom.polygon_at((x, y), on_edge=False)`. The mesher's `at:` uses the same lookup.
 
+`trap.bottom.remove_at(trap.anchors["mid"], (0, 50))` removes the polygons found the same way
+(in place, returns the layer). A location with no polygon raises `ValueError` and nothing is
+removed; pass `ignore_missing=True` to skip such locations. `on_edge=True` works as above.
+`remove(idx)` still removes by index.
+
 #### 3.1.3 Anchors and assembling
 
 **Anchors** are labelled points with a direction (degrees from +x). They mark where structures
@@ -1349,7 +1354,7 @@ One line per name; the docstrings have the details. Names marked † are depreca
 
 | Name | What it is |
 |---|---|
-| `Layer(name, polygons=None, color=..., gds_spec=...)` | named polygons of one layer; `.add`, `.cut`, `.crop`, `.buffer`, `.move`, `.rotate`, `.mirror`, `.scale`, `.remove(idx)`, `.slice`, `.simplify`, `.add_text`, `.plot`, `.polygons` |
+| `Layer(name, polygons=None, color=..., gds_spec=...)` | named polygons of one layer; `.add`, `.cut`, `.crop`, `.buffer`, `.move`, `.rotate`, `.mirror`, `.scale`, `.remove(idx)`, `.remove_at(*locations)`, `.polygon_at(location)`, `.slice`, `.simplify`, `.add_text`, `.plot`, `.polygons` |
 | `Entity()` | a set of layers plus `anchors` and `skeletone`; layers are attributes (`e.top`) |
 | `Structure()` | an Entity that can `append` others, snapping anchors together |
 | `SuperStructure(route_config)` | a Structure that also routes between anchors (`route`, `add_along_skeletone`, `bufferize_routing_line`, `round_corner`) |
