@@ -191,6 +191,25 @@ class Anchor():
         self.label = newlabel
 
 
+    def relabel(self, prefix: str = "", suffix: str = "") -> 'Anchor':
+        """
+        Adds text before and/or after the label.
+
+        Args:
+            prefix (str): Text put before the label. Defaults to "".
+            suffix (str): Text put after the label. Defaults to "".
+
+        Returns:
+            Anchor: Updated instance (self) of the class with the new label.
+
+        Example:
+            >>> Anchor((0, 0), 0, "port").relabel(prefix="q1_", suffix="_in").label
+            'q1_port_in'
+        """
+        self.label = f"{prefix}{self.label or ''}{suffix}"
+        return self
+
+
     def rotate(self, angle: float, origin: tuple=(0,0)) -> 'Anchor':
         """ 
         Rotates the point and arrow direction by the specified angle around the given origin.
@@ -475,8 +494,7 @@ class MultiAnchor():
         """
         new_instance = copy.deepcopy(self)
         if upd_labels_with_suffix:
-            for p in new_instance.multipoint:
-                p.label = p.label + upd_labels_with_suffix
+            new_instance.relabel(suffix=upd_labels_with_suffix)
         return new_instance
 
 
@@ -621,6 +639,35 @@ class MultiAnchor():
         if new_name:
             self[label].label = new_name
 
+        return self
+
+
+    def relabel(self, prefix: str = "", suffix: str = "", labels: str | list[str] = None) -> 'MultiAnchor':
+        """
+        Adds text before and/or after the anchor labels.
+
+        Args:
+            prefix (str): Text put before each label. Defaults to "".
+            suffix (str): Text put after each label. Defaults to "".
+            labels (str | list[str], optional): Only these anchors. Defaults to all.
+
+        Returns:
+            MultiAnchor: Updated instance (self) of the class with the new labels.
+
+        Raises:
+            ValueError: If one of ``labels`` does not exist, or a new label would equal another
+                anchor's. No label is changed then.
+        """
+        old = self.labels
+        chosen = old if labels is None else [labels] if isinstance(labels, str) else labels
+        missing = [label for label in chosen if label not in old]
+        if missing:
+            raise ValueError(f"no anchors labelled {missing} (anchors: {old})")
+        new = [f"{prefix}{label or ''}{suffix}" if label in chosen else label for label in old]
+        if len(set(new)) < len(set(old)):
+            raise ValueError(f"relabelling gives duplicate anchor labels: {new}")
+        for p, label in zip(self.multipoint, new):
+            p.label = label
         return self
 
 

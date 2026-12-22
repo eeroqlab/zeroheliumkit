@@ -719,16 +719,13 @@ class ContinuousLineBuilder():
         pts = line_interpolate_point(self.skeletone.lines, locs, normalized=True).tolist()
         normal_angles = get_normals_along_line(self.skeletone.lines, locs)   # figure out why extra_rotation is added
 
-        i = 0
-        for point, angle in zip(pts, normal_angles):
+        for i, (point, angle) in enumerate(zip(pts, normal_angles)):
             s = self.objs_along.structure.copy()
             s.rotate(angle + self.objs_along.additional_rotation + 90)
             s.move(point.x, point.y)
-            if s.anchors.labels:
-                for anc in s.anchors:
-                    anc.rename(anc.label + str(i))
+            s.anchors.relabel(suffix=str(i))
             self.structure.append(s)
-            i += 1
+
         return self
 
 

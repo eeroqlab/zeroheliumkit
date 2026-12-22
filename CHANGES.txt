@@ -86,6 +86,10 @@ Changes
   unless ignore_missing=True
 - fix: Layer.remove(0) and remove([]) cleared the whole layer (only None does now); remove on a
   layer holding a single Polygon raised AttributeError
+- Anchor.relabel(prefix="", suffix="") adds text before and/or after the label;
+  MultiAnchor.relabel(prefix="", suffix="", labels=None) does it for all anchors or the given
+  ones, and raises ValueError, changing nothing, for an unknown label or a duplicate result
+- ContinuousLineBuilder numbers the anchors of objects placed along the line (p -> p0, p1, ...)
 - fix: Structure.append keeps the layer order (its own layers, then the new ones of the appended
   structure); it came from a set and changed from one Python process to the next, and with it the
   bytes of write_gds files and the default layer numbers of design.gds

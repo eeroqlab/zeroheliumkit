@@ -277,6 +277,23 @@ assembled.quickplot(size="medium")
 anchors of the appended structure, which is needed when appending several copies (anchor labels
 must be unique).
 
+To add text before or after the labels instead of listing each one, use `relabel`:
+
+```python
+chip = Structure()
+for i in range(2):
+    copy = s1.copy().move(100 * i, 0)
+    copy.anchors.relabel(prefix=f"q{i}_")         # a1, a2 -> q0_a1, q0_a2
+    chip.append(copy)
+print(chip.anchors.labels)                        # ['q0_a1', 'q0_a2', 'q1_a1', 'q1_a2']
+
+chip.anchors.relabel(suffix="_in", labels=["q0_a1", "q1_a1"])   # only these
+chip.anchors["q0_a2"].relabel(suffix="_out")                    # one anchor
+```
+
+On a structure's anchors, an unknown label, or a new label that another anchor already has, raises
+`ValueError` and nothing is changed.
+
 #### 3.1.4 Parametric structures
 
 Ready-made structures take `layers={layer: width}` and `alabel=(start, end)` for their two
@@ -1359,8 +1376,8 @@ One line per name; the docstrings have the details. Names marked † are depreca
 | `Structure()` | an Entity that can `append` others, snapping anchors together |
 | `SuperStructure(route_config)` | a Structure that also routes between anchors (`route`, `add_along_skeletone`, `bufferize_routing_line`, `round_corner`) |
 | `GeomCollection(layers)` | a Structure from a dict of layers, e.g. from a reader |
-| `Anchor(point, direction=0, label=None)` | a labelled point with a direction; `.move`, `.rotate`, `.offset`, `.distance_to` |
-| `MultiAnchor` | the anchors of an Entity: `d.anchors["label"]`, `.add`, `.remove`, `.modify`, `.has_label`, `.labels` |
+| `Anchor(point, direction=0, label=None)` | a labelled point with a direction; `.move`, `.rotate`, `.offset`, `.distance_to`, `.relabel(prefix, suffix)` |
+| `MultiAnchor` | the anchors of an Entity: `d.anchors["label"]`, `.add`, `.remove`, `.modify`, `.relabel(prefix, suffix, labels=None)`, `.has_label`, `.labels` |
 | `Skeletone` | the routing lines of an Entity: `.add(line)`, `.remove`, `.buffer`, `.fix`, `.lines` |
 
 **Entity / Structure methods**
