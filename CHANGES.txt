@@ -86,6 +86,9 @@ Changes
   unless ignore_missing=True
 - fix: Layer.remove(0) and remove([]) cleared the whole layer (only None does now); remove on a
   layer holding a single Polygon raised AttributeError
+- fix: Structure.append keeps the layer order (its own layers, then the new ones of the appended
+  structure); it came from a set and changed from one Python process to the next, and with it the
+  bytes of write_gds files and the default layer numbers of design.gds
 - known issue (TODO.md): FreeFEM capacitance from the surface flux is asymmetric (6-11%) and
   biased low; a variational charge is tested and to be worked on separately
 - freefemer.py - .edp scripts use paths relative to the run folder (savedir), FreeFEM runs with

@@ -8,7 +8,7 @@ import gdstk
 import pytest
 import yaml
 
-from zeroheliumkit import Layer
+from zeroheliumkit import Layer, Square, Structure
 from zeroheliumkit.design import write_gds
 from zeroheliumkit.design.step import build_design
 
@@ -42,6 +42,23 @@ def test_same_design_gives_the_same_bytes_in_two_processes(tmp_path, design_modu
     for name in ("a.gds", "b.gds"):
         subprocess.run([sys.executable, "-c", script, str(tmp_path / name)], check=True)
     assert (tmp_path / "a.gds").read_bytes() == (tmp_path / "b.gds").read_bytes()
+
+
+def test_append_keeps_the_layer_order(tmp_path):
+    """The layer order (GDS bytes, default layer numbers) came from a set: it changed per process."""
+    first, second = Structure(), Structure()
+    for name in ("wafer", "top", "via", "gnd"):
+        first.add(Layer(name, Square(4)))
+    for name in ("pad", "top", "bridge", "etch"):
+        second.add(Layer(name, Square(2, (10, 0))))
+    order = ["wafer", "top", "via", "gnd", "pad", "bridge", "etch"]
+    first.append(second)
+    assert first.layers == order
+
+    first.export_pickle(str(tmp_path / "d"))
+    build_design({"pickle": str(tmp_path / "d.pickle")}, tmp_path / "design", preview=False)
+    layer_map = yaml.safe_load((tmp_path / "design" / "design.yaml").read_text())["gds"]["layer_map"]
+    assert layer_map == {name: [i, 0] for i, name in enumerate(order, 1)}
 
 
 def test_read_back_polygons_on_the_mapped_layers(tmp_path, design_module):

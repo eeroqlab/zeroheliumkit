@@ -574,7 +574,7 @@ class Structure(Entity):
             s.move(*move_s)
         attr_list_device = self.layers
         attr_list_structure = s.layers
-        self.layers = list(set(attr_list_device + attr_list_structure))
+        self.layers = list(dict.fromkeys(attr_list_device + attr_list_structure))  # keeps the order; a set would not
 
         # self.colors.colors = self.colors.colors | s.colors.colors
 
