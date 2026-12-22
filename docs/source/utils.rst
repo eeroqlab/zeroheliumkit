@@ -2,7 +2,7 @@ Utils
 ===========
 Utils contains functions used across multiple classes to create, edit, and plot Structures.
 
-.. currentmodule:: zeroheliumkit.src.utils
+.. currentmodule:: zeroheliumkit.design.utils
 
 .. autosummary::
    :toctree: functions/ 

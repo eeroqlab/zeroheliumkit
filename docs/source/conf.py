@@ -4,23 +4,17 @@ import warnings
 import importlib
 
 # -- Path setup --------------------------------------------------------------
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')))
-# print(os.path.dirname(__file__))
-# print(os.path.join(os.path.dirname(__file__), '../..'))
-# print(os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')))
-# print(os.listdir(os.path.abspath(os.path.join(os.path.dirname(__file__), '../..'))))
+# Read the Docs installs the package (.readthedocs.yaml); for local builds, use the source tree.
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '../../src')))
 
-for mod in ["zeroheliumkit", "zeroheliumkit.fem", "zeroheliumkit.fem.fieldreader", "zeroheliumkit.fem.fieldreader.FieldAnalyzer"]:
-    try:
-        importlib.import_module(mod)
-        print("IMPORT OK: %s", mod)
-    except Exception as e:
-        print("IMPORT FAIL: %s -> %r", mod, e)
+import zeroheliumkit
 
 
 project = 'ZeroHeliumKit'
 copyright = '2025, EeroQ'
 author = 'EeroQ'
+release = zeroheliumkit.__version__
+version = release
 
 
 extensions = ['sphinx.ext.autodoc',
